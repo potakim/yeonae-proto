@@ -31,6 +31,8 @@ export interface Session {
   parentId?: string;
   memo: ChatMemo;
   messages: StoredMsg[];
+  /** 상담 캐릭터 ver.2: 이 상담에서 예고했거나 들려준 참고 사례 (서버가 갱신해 돌려준 값을 그대로 보관) */
+  episodes?: { teased: string[]; told: string[]; pending: string | null };
   pinned?: boolean;
   createdAt: number;
   updatedAt: number;

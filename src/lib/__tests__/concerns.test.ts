@@ -45,7 +45,7 @@ describe('상담 캐릭터 프로필 화면 (8차 리뷰 2026-11-26)', () => {
   });
   it('노션 표의 문구: 역할 소개, 대화 예시 4개, 상담 특징 3개, 고민 카드 3개, 안내 박스', () => {
     for (const c of four) {
-      expect(c.tagline, c.id).toContain(' · ');
+      expect(c.tagline.length, c.id).toBeGreaterThan(8); // 역할 소개 (성현·소영은 11/27 표부터 한 문장)
       expect(Object.values(c.showcase!.sample).every((x) => x.length > 0), c.id).toBe(true);
       expect(c.showcase!.sample.quote, c.id).toMatch(/^“.*”$/);
       expect(c.does, c.id).toHaveLength(3);

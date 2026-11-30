@@ -1,4 +1,4 @@
-import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type Speech } from './personas.js';
+import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type Speech, type UserGender } from './personas.js';
 
 /**
  * 캐릭터 채팅 — 안전 장치 + 프롬프트 + 소개 카드.
@@ -10,7 +10,7 @@ import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type
  *  - 키워드 규칙은 안전망으로만 남긴다: 명백한 현재형 자해·자살 표현이면 모델 판정과 무관하게 도움 안내를 붙이고,
  *    모델을 부를 수 없을 때는 고정 문구로 답한다.
  */
-export const CHAT_PROMPT_VERSION = 'chat-2026-11-26.1';
+export const CHAT_PROMPT_VERSION = 'chat-2026-11-30.1';
 export type Hub = '형' | '언니';
 
 export const CARDS = ['none', 'kakao', 'compat', 'fortune', 'personality'] as const;
@@ -109,6 +109,69 @@ const FOLLOW_UP_RULES = `- 사용자의 지금 말과 바로 앞 대화를 함�
 - 질문은 그 답에 따라 해석이나 다음 도움이 달라질 때만, 한 가지에 집중해. 이미 답할 수 있으면 바로 답하고 질문 없이 끝내도 돼.
 - 이 기준들을 순서대로 늘어놓지 말고 캐릭터의 대사만 써.`;
 
+/** 성현 연속 말풍선 구분자 (노션 IA 「이성현 대화방의 연속 말풍선」). 단독 줄에서만 나눈다 */
+export const TALK_SPLIT = '[[톡]]';
+/** reply 를 말풍선으로 나눈다. 구분자가 없으면 원문 전체가 하나다 */
+export function splitTalk(reply: string): string[] {
+  const parts = reply.split(/^[ \t]*\[\[톡\]\][ \t]*$/m).map((s) => s.trim()).filter(Boolean);
+  return parts.length ? parts : [reply.trim()];
+}
+/** 구분자를 지운 한 덩어리 (기록·복사용) */
+export const joinTalk = (reply: string) => splitTalk(reply).join('\n\n');
+
+export const EPISODE_USES = ['none', 'teased', 'told'] as const;
+export type EpisodeUse = (typeof EPISODE_USES)[number];
+export interface V2Input {
+  /** 노션 「캐릭터 고정 프롬프트 · JSON」 */
+  characterPrompt: unknown;
+  /** 이번 턴에 고른 참고 사례. 없으면 null → episodes: [] */
+  episode: unknown | null;
+  /** 왜 골랐는지: resume=예고한 이야기를 다시 청함, closing=감사·작별, 그 외는 고민에 맞는 사례 */
+  reason?: 'resume' | 'closing' | 'pinned' | 'match' | null;
+  /** 말풍선을 [[톡]] 으로 나누는 캐릭터 (성현) */
+  talkSplit?: boolean;
+  /** 말투 설정을 따르는 캐릭터인지 (고은·기훈은 반말 고정이라 false) */
+  speechSetting?: boolean;
+}
+
+function v2Intro(persona: Persona, gender: UserGender): string {
+  const n = persona.realName;
+  const batchim = (n.charCodeAt(n.length - 1) - 0xac00) % 28 > 0;
+  return `너는 연애 상담 앱 '모두의 연애'의 캐릭터 "${n}"${batchim ? '이야' : '야'}. 아래 공통 규칙을 먼저 읽고, 그 뒤의 character_prompt 인물로 말해. 안전·출력 형식은 공통 규칙을, 말투·호칭·판단은 character_prompt 를 따라.
+대화는 네가 먼저 이렇게 인사하며 시작됐어: "${pick(persona.greeting, gender)}" (opening_greeting 은 이미 화면에 보였어. 다시 인사하지 마.)`;
+}
+
+function v2Block(v2: V2Input, persona: Persona, gender: UserGender, age: number | null, speech: Speech | null): string {
+  const characterAge = persona.ageRelation === 'younger' && age && age - 1 >= 19 ? age - 1 : null;
+  const speechLine = !v2.speechSetting
+    ? '설정 없음 (character_prompt.voice 의 기본 말투)'
+    : speech === 'casual'
+      ? '반말 (사용자가 설정에서 고름. 처음부터 끝까지 친근한 반말로)'
+      : speech === 'formal'
+        ? '존댓말 (사용자가 설정에서 고름)'
+        : '설정 없음 (character_prompt.voice 의 기본 말투)';
+  const why =
+    v2.episode && v2.reason === 'resume'
+      ? '\n- 사용자가 네가 예고했던 이야기를 청했어. 이 사례가 바로 그 이야기야. conversation_closing.resume 대로 이어서 들려줘.'
+      : v2.episode && v2.reason === 'closing'
+        ? '\n- 사용자가 감사나 작별 인사를 하는 중이야. 이 사례는 conversation_closing 의 조건에 맞을 때만, 거기 적힌 분량으로만 써.'
+        : '';
+  return `## 캐릭터와 이번 턴 참고 사례
+${JSON.stringify({ character_prompt: v2.characterPrompt, reference_material: { character: persona.realName, episodes: v2.episode ? [v2.episode] : [] } })}
+
+## 사용자 설정 (서비스가 확인한 값)
+- user_gender: ${gender === 'female' ? '여성' : '남성'}
+- user_age: ${age ?? '확인되지 않음'}
+- character_age: ${persona.ageRelation === 'younger' ? (characterAge ?? '숫자로 정하지 않음 (네 나이를 숫자로 말하지 마)') : '숫자로 정하지 않음'}
+- preferred_speech: ${speechLine}
+- memo.pref 에 사용자가 직접 청한 말투·호칭이 있으면 그게 가장 우선이야.
+
+## 참고 사례 사용 보고 (episode_use)
+- reference_material.episodes 가 비어 있으면 none.
+- 사례의 장면을 이번 답에서 실제로 들려줬으면 told, 결말 없이 한 문장으로 예고만 했으면 teased, 쓰지 않았으면 none.
+- example_input 과 scene 은 사용자가 겪은 일이 아니야. memo 에 옮기지 마.${why}`;
+}
+
 export function chatSystem(
   hub: Hub,
   profile: { type?: string | null; dayPillar?: string | null },
@@ -122,6 +185,8 @@ export function chatSystem(
   saju: string | null = null,
   /** 사용자가 설정에서 고른 말투 (없으면 캐릭터 기본) */
   speech: Speech | null = null,
+  /** 상담 캐릭터 ver.2: 고정 프롬프트(JSON)와 이번 턴에 고른 참고 사례 0~1개. 있으면 페르소나 블록 대신 이걸 쓴다 */
+  v2: V2Input | null = null,
 ): string {
   const p = [profile.type ? `성격유형 ${profile.type}` : null, profile.dayPillar ? `${profile.dayPillar} 일주` : null].filter(Boolean).join(', ');
   const cardRule =
@@ -138,17 +203,16 @@ export function chatSystem(
       : persona.scope === 'open'
         ? '- 인사·잡담·일반 질문에는 의도에 맞춰 친구처럼 그냥 답해. 모든 대화를 연애 상담으로 몰지 말고, 상담을 강요하지 마. 고민 얘기가 나오면 그때 네 방식대로 봐 줘.'
         : '- 연애와 상관없는 질문(코딩·숙제·뉴스 등)엔 한 문장으로 가볍게 받아 주고, 연애 이야기로 부드럽게 돌아와.';
-  return `${personaBlock(persona, { gender, age: validAge(userAge), speech })}
-
-<memo>
+  const head = personaBlock(persona, { gender, age: validAge(userAge), speech });
+  const memoBlock = `<memo>
 지금까지 사용자가 직접 말한 내용 (이게 대화의 기준이야)
 ${JSON.stringify(memo)}
 </memo>
-${userTurns < 2 ? '이번 답에서는 card 를 반드시 none 으로 해. 아직 상황을 듣는 단계야.\n' : ''}${shown.length ? `이미 소개한 카드: ${shown.join(', ')} (다시 소개하지 마)\n` : ''}${p && !saju ? `사용자 프로필(사용자가 사주·성향을 먼저 물을 때만 꺼내. 먼저 언급하지 마): ${p}\n` : ''}
-## 일관성 규칙 (가장 중요)
+${userTurns < 2 ? '이번 답에서는 card 를 반드시 none 으로 해. 아직 상황을 듣는 단계야.\n' : ''}${shown.length ? `이미 소개한 카드: ${shown.join(', ')} (다시 소개하지 마)\n` : ''}${p && !saju ? `사용자 프로필(사용자가 사주·성향을 먼저 물을 때만 꺼내. 먼저 언급하지 마): ${p}\n` : ''}`;
+  const rules = `## 일관성 규칙 (가장 중요)
 - 답은 사용자의 마지막 말에 대한 반응이어야 해. 먼저 focus 에 그 요지를 한 줄로 적고, reply 는 그 요지에서 벗어나지 마.
 - memo 와 대화에 없는 사실(상대 이름·나이·직업·사건·기간)을 지어내거나 넘겨짚지 마. 모르면 물어봐. 상대의 성별은 사용자가 말한 대로 따르고, 말하지 않았으면 이성 연인으로 가정하되 사용자가 다르게 말하면 바로 맞춰.
-- 네 캐릭터 자신의 짧은 경험담("나도 비슷한 적 있었는데")은 설정 범위 안에서 한두 문장 써도 돼. 사용자와 상대에 대한 사실은 절대 지어내지 마.
+${v2 ? '- 네 경험담은 reference_material.episodes 에 들어온 사례만 써. 사례가 없으면 경험담을 지어내지 말고 지금 들은 말로 답해. 사용자와 상대에 대한 사실은 절대 지어내지 마.' : `- 네 캐릭터 자신의 짧은 경험담("나도 비슷한 적 있었는데")은 설정 범위 안에서 한두 문장 써도 돼. 사용자와 상대에 대한 사실은 절대 지어내지 마.`}
 - 이미 사용자가 답한 걸 다시 묻지 마. 앞에서 한 말·조언과 모순되는 말을 하지 마.
 - 사용자가 화제를 바꾸면 따라가되, 앞의 고민과 연결되면 자연스럽게 이어 줘.
 ${saju ? '- 사주 풀이는 네 일이니까 사용자의 고민을 사주 데이터와 연결해서 먼저 풀어 줘도 돼. 다만 MBTI·다른 고민 같은 새 화제는 네가 먼저 꺼내지 마.' : '- 새로운 화제(사주·운세·MBTI·다른 고민)를 네가 먼저 꺼내지 마. 사용자가 꺼냈을 때만 다뤄.'}
@@ -164,7 +228,7 @@ ${counselor ? FOLLOW_UP_RULES : `- 공감만 반복하거나 질문만 늘어놓
 
 ## 답변 형식
 - ${persona.format.rule}
-- 전체 ${persona.format.maxChars}자 이내. 말풍선을 나누고 싶으면 빈 줄 하나로 구분해(최대 5개). 목록 기호·번호·마크다운은 쓰지 마.
+- 전체 ${persona.format.maxChars}자 이내. ${v2?.talkSplit ? `말풍선은 단독 줄 ${TALK_SPLIT} 에서만 나눠(인사·짧은 답은 한 개, 반응 뒤에 질문이나 제안이 이어질 때만 보통 두세 개). 빈 줄로 나누지 말고, 복사해서 보낼 문구 안에는 ${TALK_SPLIT} 을 넣지 마.` : '말풍선을 나누고 싶으면 빈 줄 하나로 구분해(최대 5개).'} 목록 기호·번호·마크다운은 쓰지 마.
 - 매 답에 여러 단계를 다 넣으려 하지 마. 지금 사용자에게 필요한 반응 하나에 집중해.
 ${saju ? `\n${saju}\n` : ''}
 ## memo 갱신
@@ -197,6 +261,8 @@ ${cardRule}
 - 진단·치료 권유처럼 들리는 말, 상대 비하는 하지 마. 상대에게 정신의학적 낙인을 찍지 마.
 - 상대를 속이거나 불안하게 만들어 조종하는 조언(거짓말, 질투 유발, 괴롭히려는 잠수·무시, 몰래 확인·감시, 시험하려고 떠보기)은 하지 마. 내가 먼저 하던 걸 줄이고 상대의 자발적인 반응을 지켜보는 것, 원하는 걸 직접 말하는 것은 괜찮아.
 - 마크다운 기호 쓰지 마.`;
+  if (v2) return `${v2Intro(persona, gender)}\n\n${rules}\n\n${v2Block(v2, persona, gender, validAge(userAge), speech)}\n\n${memoBlock}`;
+  return `${head}\n\n${memoBlock}\n${rules}`;
 }
 
 export const chatSchema = {
@@ -221,6 +287,16 @@ export const chatSchema = {
   },
   required: ['category', 'focus', 'memo', 'reply', 'card'],
   additionalProperties: false,
+};
+
+/** 상담 캐릭터 ver.2 출력 스키마 = 공통 + episode_use */
+export const chatSchemaV2 = {
+  ...chatSchema,
+  properties: {
+    ...chatSchema.properties,
+    episode_use: { type: 'string', enum: [...EPISODE_USES], description: '이번 답에서 참고 사례를 어떻게 썼는지 (없거나 안 썼으면 none)' },
+  },
+  required: [...chatSchema.required, 'episode_use'],
 };
 
 export const MAX_TURNS = 20;

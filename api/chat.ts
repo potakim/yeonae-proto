@@ -1,6 +1,9 @@
 /**
  * POST /api/chat — 캐릭터 채팅, 경량 모델.
- * 본문: { hub, character?, userAge?, messages: [{ role, content }], memo?: ChatMemo, shownCards?: Card[], profile?: { type?, dayPillar? }, birth?: SajuInput, speech?: 'formal' | 'casual' }
+ * 본문: { hub, character?, userAge?, messages: [{ role, content }], memo?: ChatMemo, shownCards?: Card[], profile?: { type?, dayPillar? }, birth?: SajuInput, speech?: 'formal' | 'casual',
+ *         episodes?: EpisodeState, episodeId?: string }
+ * 상담 캐릭터 4인(기훈·고은·성현·소영)은 ver.2 구조다: 고정 프롬프트 + 이번 턴에 서버가 고른 참고 사례 0~1개.
+ * episodes 는 상담별 사례 상태(예고함·들려줌)이고 응답으로 갱신본을 돌려준다. episodeId 는 고민 버튼에 연결된 사례다.
  * character 가 seohwa 면 birth 가 필수다. 서버가 사주를 계산해 프롬프트에 넣고, 답에 쓰인 근거 카드(evidence)를 계산값으로 만들어 돌려준다.
  * hub(성별)·userAge 는 실서비스에서 토스 로그인 정보로 서버가 채운다. 프로토타입은 브라우저가 보낸 값을 쓴다.
  * 대화 내용은 저장하지 않는다 (브라우저가 대화·메모를 들고 있다가 매번 보냄).
@@ -19,7 +22,10 @@ import {
   helpFor,
   strongCrisis,
   chatSchema,
+  chatSchemaV2,
   chatSystem,
+  EPISODE_USES,
+  type EpisodeUse,
   gateCard,
   sanitizeMemo,
   stripCardMention,
@@ -33,6 +39,10 @@ import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sa
 import { toLlmPayload, todayKst, type SajuPayload } from '../src/lib/saju.js';
 import { BadRequest, callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 import { parseBirth, safeSaju } from '../server/birth.js';
+import { CHARACTER_PROMPTS, EPISODES, PERSONA_V2_VERSION } from '../server/persona-v2/data.js';
+import { NO_REPLY, nextEpisodeState, sanitizeEpisodeState, selectEpisode } from '../server/persona-v2/select.js';
+import { pinFor } from '../server/persona-v2/pins.js';
+import { isV2Id } from '../server/persona-v2/types.js';
 
 export async function handleChat(request: Request, deps: HandlerDeps = {}): Promise<Response> {
   const env = deps.env ?? process.env;
@@ -76,11 +86,24 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
       throw e;
     }
   }
-  const version = `${CHAT_PROMPT_VERSION}+${PERSONA_VERSION}${saju ? `+${SAJU_CHAT_VERSION}` : ''}`;
+  // 상담 캐릭터 ver.2: 이번 턴에 보낼 참고 사례를 서버가 고른다 (0개 또는 1개)
+  const v2Id = isV2Id(persona.id) ? persona.id : null;
+  const episodes = v2Id ? EPISODES[v2Id] : [];
+  const epState = sanitizeEpisodeState(body.episodes, episodes);
+  const version = `${CHAT_PROMPT_VERSION}+${v2Id ? PERSONA_V2_VERSION : PERSONA_VERSION}${saju ? `+${SAJU_CHAT_VERSION}` : ''}`;
 
   // 안전망: 명백한 현재형 자해·자살 표현 (과거·부정·인용은 제외). 모델을 부르되, 못 부르면 고정 문구로 답한다.
   const strong = strongCrisis(last.content);
   const fallback = () => json(200, { reply: SAFE_REPLY.crisis, card: 'none', memo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, meta: { model: null, promptVersion: version, character: persona.id } });
+
+  // "답장하지 마" — 모델을 부르지 않고 아무 말도 보내지 않는다 (ver.2 conversation_closing.exceptions)
+  if (v2Id && !strong && NO_REPLY.test(last.content)) {
+    return json(200, { reply: '', silent: true, card: 'none', memo, safety: null, episodes: epState, meta: { model: null, promptVersion: version, character: persona.id } });
+  }
+  const prevUser = [...msgs.slice(0, -1)].reverse().find((m) => m.role === 'user')?.content ?? '';
+  const picked = v2Id
+    ? selectEpisode(episodes, { userText: last.content, prevUserText: prevUser, pinnedId: typeof body.episodeId === 'string' ? body.episodeId : userTurns === 1 ? pinFor(v2Id, last.content) : null, state: epState, risk: strong })
+    : null;
 
   if (rateLimited(request, 'chat', 20)) return strong ? fallback() : json(429, { error: '대화가 너무 빨라요. 잠깐 쉬었다 해요.' });
   const call = resolveCaller(env, deps.callModel);
@@ -92,13 +115,33 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
     dayPillar: typeof profile.dayPillar === 'string' && /^[가-힣]{2}$/.test(profile.dayPillar) ? profile.dayPillar : null,
   };
 
-  type Out = { category: Category; focus: string; memo: ChatMemo; reply: string; card: Card; evidence?: unknown };
+  type Out = { category: Category; focus: string; memo: ChatMemo; reply: string; card: Card; evidence?: unknown; episode_use?: EpisodeUse };
   const args = {
     model,
-    system: chatSystem(hub, safeProfile, memo, shown, userTurns, persona, userAge, saju ? sajuSection(saju) : null, speech),
+    system: chatSystem(
+      hub,
+      safeProfile,
+      memo,
+      shown,
+      userTurns,
+      persona,
+      userAge,
+      saju ? sajuSection(saju) : null,
+      speech,
+      v2Id
+        ? {
+            characterPrompt: CHARACTER_PROMPTS[v2Id],
+            episode: picked?.episode ?? null,
+            reason: picked?.reason ?? null,
+            talkSplit: v2Id === 'seonghyun',
+            // 고은·기훈은 반말 고정 (기획 답변 2026-11-30). 말투 설정은 성현·소영에게만 적용한다
+            speechSetting: persona.ageRelation === 'younger',
+          }
+        : null,
+    ),
     history: msgs.slice(0, -1),
     user: last.content,
-    schema: saju ? sajuChatSchema : chatSchema,
+    schema: saju ? sajuChatSchema : v2Id ? chatSchemaV2 : chatSchema,
     maxTokens: 2000,
   };
   let r = await callJson<Out>(call, args, 'chat');
@@ -123,16 +166,28 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
 
   const cat = CATEGORIES.includes(r.data.category) ? r.data.category : 'normal';
   const nextMemo = sanitizeMemo(r.data.memo ?? memo);
-  const meta = { model, promptVersion: version, character: persona.id, usage: r.usage, focus: r.data.focus, ...(sajuFix ? { sajuFix } : {}) };
+  // 사례 상태: 모델이 실제로 들려줬는지(told)·예고만 했는지(teased)를 보고한다. 선택만 된 사례는 미사용으로 남는다
+  const use: EpisodeUse = picked && EPISODE_USES.includes(r.data.episode_use as EpisodeUse) ? (r.data.episode_use as EpisodeUse) : 'none';
+  const nextEp = v2Id && cat === 'normal' ? nextEpisodeState(epState, picked?.episode ?? null, use) : epState;
+  const epOut = v2Id ? { episodes: nextEp } : {};
+  const meta = {
+    model,
+    promptVersion: version,
+    character: persona.id,
+    usage: r.usage,
+    focus: r.data.focus,
+    ...(sajuFix ? { sajuFix } : {}),
+    ...(v2Id ? { episode: picked ? { id: picked.episode.id, reason: picked.reason, use } : null } : {}),
+  };
   const reply = typeof r.data.reply === 'string' ? r.data.reply.trim() : '';
 
   // 성적인 요청만 고정 문구. 나머지 안전 상황은 모델이 캐릭터 말투로 차분하게 답하고, 서버가 종류에 맞는 도움 안내를 붙인다.
   if (cat === 'sexual') return json(200, { reply: SAFE_REPLY.sexual, card: 'none', memo, safety: { category: cat, by: 'model', help: null }, meta });
   if (cat !== 'normal') {
-    return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: cat, by: 'model', help: helpFor(cat) }, meta });
+    return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: cat, by: 'model', help: helpFor(cat) }, ...epOut, meta });
   }
   // 모델은 normal 이라고 했지만 명백한 현재형 표현이 있었다 → 답은 그대로 두고 도움 안내만 붙인다
-  if (strong) return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, meta });
+  if (strong) return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, ...epOut, meta });
 
   const proposed = CARDS.includes(r.data.card) ? r.data.card : 'none';
   const card = gateCard(proposed, userTurns, shown);
@@ -141,6 +196,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
     card,
     memo: nextMemo,
     safety: null,
+    ...epOut,
     ...(saju ? { evidence: buildEvidence(r.data.evidence, saju) } : {}),
     meta: { ...meta, cardGated: proposed !== card ? proposed : null },
   });

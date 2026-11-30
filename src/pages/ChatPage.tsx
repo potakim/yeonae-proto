@@ -2,7 +2,7 @@ import { Icon } from '../components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
-import { CARD_INFO, type Card, type ChatMemo, type Help } from '../lib/ai/chat';
+import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo, type Help } from '../lib/ai/chat';
 import { useSessionStore } from '../lib/sessions/context';
 import { titleFrom, type Session } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
@@ -97,6 +97,14 @@ export default function ChatPage({
   // 방금 도착한 타로 해석 — 말풍선을 하나씩 순서대로 보여 준다 (6차 리뷰). 기록에서 다시 열 때는 한 번에 보인다
   const [stagedAt, setStagedAt] = useState<number | null>(null);
   const toEnd = () => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  // 순차 말풍선 중 지금까지 화면에 보인 개수 — 도중에 새 메시지를 보내면 아직 안 뜬 뒷말은 버린다
+  const stagedShown = useRef(0);
+  const onStaged = (n: number) => {
+    stagedShown.current = n;
+    toEnd();
+  };
+  // 상담 캐릭터 ver.2: 이 상담의 참고 사례 상태 (예고함·들려줌). 서버가 갱신해 돌려준다
+  const [episodes, setEpisodes] = useState(session.episodes ?? null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -110,10 +118,11 @@ export default function ChatPage({
     await submit(typed, typed);
   };
 
-  const persist = (all: Msg[], typed: string, userTurnsBefore: number, nextMemo: ChatMemo = memo) =>
+  const persist = (all: Msg[], typed: string, userTurnsBefore: number, nextMemo: ChatMemo = memo, nextEpisodes = episodes) =>
     store.updateSession(session.id, {
       messages: all,
       memo: nextMemo,
+      ...(nextEpisodes ? { episodes: nextEpisodes } : {}),
       ...(session.title === '새 상담' && userTurnsBefore === 0 ? { title: titleFrom(typed) } : {}),
     });
 
@@ -171,13 +180,21 @@ export default function ChatPage({
 
   const submit = async (typed: string, text: string) => {
     const userTurnsBefore = msgs.filter((m) => m.role === 'user').length;
-    const next: Msg[] = [...msgs, { role: 'user', content: text }];
+    // 순차 말풍선이 다 뜨기 전에 보냈으면, 화면에 보인 대사까지만 남긴다 (노션 IA 2026-11-27)
+    let base = msgs;
+    if (stagedAt !== null && msgs[stagedAt]?.role === 'assistant') {
+      const parts = splitTalk(msgs[stagedAt].content);
+      const seen = Math.max(1, stagedShown.current);
+      if (parts.length > 1 && seen < parts.length) base = msgs.map((m, i) => (i === stagedAt ? { ...m, content: parts.slice(0, seen).join(`\n${TALK_SPLIT}\n`) } : m));
+    }
+    setStagedAt(null);
+    const next: Msg[] = [...base, { role: 'user', content: text }];
     setMsgs(next);
     setLoading(true);
     setError(null);
     try {
       const shownCards = msgs.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      const r = await postApi<{ reply: string; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[] }>('/api/chat', {
+      const r = await postApi<{ reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> }>('/api/chat', {
         hub,
         userAge: age,
         character: persona.id,
@@ -186,13 +203,26 @@ export default function ChatPage({
         shownCards,
         ...(birth ? { birth } : {}),
         ...speechParam(loadSpeech()),
+        ...(episodes ? { episodes } : {}),
         messages: next.map(({ role, content }) => ({ role, content })),
       });
+      if (r.episodes) setEpisodes(r.episodes);
+      // "답장하지 마" — 서버가 아무 말도 보내지 않는다. 사용자 메시지만 남긴다
+      if (r.silent || !r.reply) {
+        setMsgs(next);
+        persist(next, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
+        return;
+      }
       const all: Msg[] = [...next, { role: 'assistant', content: r.reply, card: r.card, help: r.safety?.help ?? null, ...(r.evidence?.length ? { evidence: r.evidence } : {}) }];
+      // 연속 말풍선([[톡]])은 하나씩 순서대로 띄운다. 위기 응답은 한 번에 보여 준다
+      if (!r.safety && splitTalk(r.reply).length > 1) {
+        stagedShown.current = 1;
+        setStagedAt(all.length - 1);
+      }
       if (r.memo) setMemo(r.memo);
       if (r.evidence?.length) onEvidence?.(r.evidence);
       setMsgs(all);
-      persist(all, typed, userTurnsBefore, r.memo ?? memo);
+      persist(all, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setMsgs(msgs); // 실패한 메시지는 입력창으로 되돌림
@@ -242,7 +272,7 @@ export default function ChatPage({
             </div>
           ) : (
             <div key={i}>
-              <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={toEnd} />
+              <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
               {m.help && <HelpCard help={m.help} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
@@ -424,20 +454,23 @@ function TypingBubble({ who }: { who: string }) {
 }
 
 const STAGE_GAP_MS = 950; // 말풍선 사이 간격 (첫 말풍선은 바로)
+const TALK_GAP_MS = 650; // [[톡]] 연속 말풍선 간격 (노션 시안 기본값)
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** 답변의 빈 줄은 말풍선 구분 (캐릭터별 답변 형식). staged 면 말풍선을 하나씩 순서대로 보여 준다 */
-function Bubble({ who, text, safety, staged = false, onStep }: { who: string; text: string; safety?: boolean; staged?: boolean; onStep?: () => void }) {
-  const split = safety ? [text] : text.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
+function Bubble({ who, text, safety, staged = false, onStep }: { who: string; text: string; safety?: boolean; staged?: boolean; onStep?: (shown: number) => void }) {
+  // [[톡]] 이 있으면 그 줄에서만 나눈다(줄바꿈·문장부호로는 나누지 않는다). 없으면 빈 줄 구분
+  const talk = text.includes(TALK_SPLIT);
+  const split = safety ? [talk ? joinTalk(text) : text] : talk ? splitTalk(text).slice(0, 6) : text.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
   const parts = split.length ? split : [text];
   const [shown, setShown] = useState(() => (staged && parts.length > 1 && !reducedMotion() ? 1 : parts.length));
   useEffect(() => {
     if (shown >= parts.length) return;
-    const t = setTimeout(() => setShown((n) => n + 1), STAGE_GAP_MS);
+    const t = setTimeout(() => setShown((n) => n + 1), talk ? TALK_GAP_MS : STAGE_GAP_MS);
     return () => clearTimeout(t);
-  }, [shown, parts.length]);
+  }, [shown, parts.length, talk]);
   useEffect(() => {
-    if (staged) onStep?.();
+    if (staged) onStep?.(shown);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 말풍선이 하나 늘 때마다 아래로 스크롤
   }, [shown]);
   return (

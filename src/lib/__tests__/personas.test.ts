@@ -21,7 +21,7 @@ describe('페르소나 · 캐릭터 데이터', () => {
     expect(isPersonaId('hub')).toBe(false);
   });
 
-  it('고정 나이 없음 — 기훈·고은은 연상, 성현·소은은 한 살 어린 동생(11/23 개정), 나이를 모르면 지어내지 않는다', () => {
+  it('고정 나이 없음 — 기훈·고은은 연상, 성현·소영은 한 살 어린 동생(11/23 개정), 나이를 모르면 지어내지 않는다', () => {
     const F = { gender: 'female', age: 28 } as const;
     for (const id of ['hub-m', 'hub-f'] as const) {
       expect(PERSONAS[id].ageRelation).toBe('older');
@@ -57,7 +57,7 @@ describe('페르소나 · 캐릭터 데이터', () => {
         if (id === 'hub-m' && g === 'male') expect(b).toContain("너 스스로를 가끔 '형'이라고 해도 돼");
         else expect(b).toContain('너 스스로를 형·오빠·언니·누나라고 부르지 마');
         expect(b).toContain('memo.pref');
-        expect(pick(p.greeting, g)).not.toMatch(/기훈형|기훈오빠|고은언니|고은누나|성현이형|성현오빠|소은누나|소은언니/);
+        expect(pick(p.greeting, g)).not.toMatch(/기훈형|기훈오빠|고은언니|고은누나|성현이형|성현오빠|소영누나|소영언니/);
       }
     }
     // 서화·타로는 상담 캐릭터가 아니라 호칭·나이 규칙이 들어가지 않는다
@@ -148,7 +148,7 @@ describe('페르소나 · 캐릭터 데이터', () => {
     for (const g of ['male', 'female'] as const) for (const x of pick(p.samples, g)) expect(x).toMatch(/요[.?]?$/);
   });
 
-  it('소은: 질문 많은 연하 동생 — 존댓말 기본, 남성은 오빠·여성은 언니, 판단 로직·윤리·예시', () => {
+  it('소영: 질문 많은 연하 동생 — 존댓말 기본, 남성은 오빠·여성은 언니, 판단 로직·윤리·예시', () => {
     const p = PERSONAS.soeun;
     const b = personaBlock(p, { gender: 'male', age: 29 });
     expect(b).toContain('질문으로 상황을 함께 살펴보는 현실적인 연하 동생');
@@ -196,8 +196,8 @@ describe('페르소나 · 캐릭터 데이터', () => {
     expect(visibleFor('언니', true).map((c) => c.id)).toContain('jihyun');
     expect(nameOf(byId('jihyun')!, '언니')).toBe('지현언니');
     expect(nameOf(byId('hub-m')!, '언니')).toBe('최기훈');
-    expect(nameOf(byId('hub-f')!, '형')).toBe('이고은');
-    expect(nameOf(byId('soeun')!, '언니')).toBe('박소은');
+    expect(nameOf(byId('hub-f')!, '형')).toBe('김고은');
+    expect(nameOf(byId('soeun')!, '언니')).toBe('박소영');
     expect(nameOf(byId('seonghyun')!, '형')).toBe('이성현');
     // 프로필 태그에 고정 나이가 없다
     for (const id of ['hub-m', 'hub-f', 'soeun', 'seonghyun']) expect(byId(id)!.tagline).not.toMatch(/\d+세/);

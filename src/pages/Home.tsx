@@ -1,3 +1,4 @@
+import { joinTalk } from '../lib/ai/chat';
 import { useState } from 'react';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, SECTIONS, byId, hubOf, nameOf, visibleFor, type Character } from '../data/characters';
@@ -161,7 +162,7 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
                   <Avatar c={c} size={48} />
                   <span className="chat-list-text">
                     <strong>{nameOf(c, hub)}</strong>
-                    <span>{last?.content ?? s.title}</span>
+                    <span>{last ? joinTalk(last.content) : s.title}</span>
                   </span>
                   <span className="chat-list-meta">
                     <span>{formatWhen(s.updatedAt)}</span>
