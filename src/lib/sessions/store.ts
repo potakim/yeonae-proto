@@ -19,6 +19,8 @@ export interface StoredMsg {
   content: string;
   card?: string;
   safety?: boolean;
+  /** "답장하지 마"처럼 답을 받지 않기로 한 사용자 메시지 (다시 열어도 '답변 다시 받기'를 띄우지 않는다) */
+  noReply?: boolean;
   tarot?: { index: number; name: string; reversed: boolean };
 }
 
@@ -62,8 +64,12 @@ export interface SessionStore {
   listSessions(character?: string): Session[];
   getSession(id: string): Session | undefined;
   createSession(input: Omit<Session, 'id' | 'createdAt' | 'updatedAt' | 'messages'> & { messages?: StoredMsg[] }): Session;
-  updateSession(id: string, patch: Partial<Pick<Session, 'title' | 'memo' | 'messages' | 'pinned'>>): Session | undefined;
+  updateSession(id: string, patch: Partial<Pick<Session, 'title' | 'memo' | 'messages' | 'pinned' | 'episodes'>>): Session | undefined;
   deleteSession(id: string): void;
+
+  /** 보내기 전 초안 — 상담별로 보관하고, 그 메시지가 저장되면 비운다 (9차 리뷰 04) */
+  getDraft(sessionId: string): string;
+  setDraft(sessionId: string, text: string): void;
 
   listPartners(): Partner[];
   upsertPartner(alias: string, note?: string): Partner;
@@ -88,6 +94,8 @@ const KEY = 'yeonae.sessions.v1';
 const MAX_MESSAGES = 60; // 세션당 보관 원문 상한 (실서비스는 30일 파기)
 
 interface Blob {
+  /** 상담 id → 보내기 전 초안 */
+  drafts: Record<string, string>;
   sessions: Session[];
   partners: Partner[];
   analyses: SavedAnalysis[];
@@ -108,19 +116,19 @@ export class LocalSessionStore implements SessionStore {
   private read(): Blob {
     try {
       const v = JSON.parse(this.storage?.getItem(KEY) ?? 'null');
-      if (v && Array.isArray(v.sessions)) return { sessions: v.sessions, partners: v.partners ?? [], analyses: v.analyses ?? [] };
+      if (v && Array.isArray(v.sessions)) return { sessions: v.sessions, partners: v.partners ?? [], analyses: v.analyses ?? [], drafts: v.drafts && typeof v.drafts === 'object' ? v.drafts : {} };
     } catch {
       /* ignore */
     }
-    return { sessions: [], partners: [], analyses: [] };
+    return { sessions: [], partners: [], analyses: [], drafts: {} };
   }
-  private write() {
+  private write(notify = true) {
     try {
       this.storage?.setItem(KEY, JSON.stringify(this.blob));
     } catch {
       /* 용량 초과 등은 무시 — 메모리 상태는 유지 */
     }
-    this.subs.forEach((f) => f());
+    if (notify) this.subs.forEach((f) => f());
   }
 
   listSessions(character?: string) {
@@ -138,7 +146,7 @@ export class LocalSessionStore implements SessionStore {
     this.write();
     return s;
   }
-  updateSession(id: string, patch: Partial<Pick<Session, 'title' | 'memo' | 'messages' | 'pinned'>>) {
+  updateSession(id: string, patch: Partial<Pick<Session, 'title' | 'memo' | 'messages' | 'pinned' | 'episodes'>>) {
     const s = this.getSession(id);
     if (!s) return undefined;
     Object.assign(s, patch, { updatedAt: Date.now() });
@@ -148,7 +156,20 @@ export class LocalSessionStore implements SessionStore {
   }
   deleteSession(id: string) {
     this.blob.sessions = this.blob.sessions.filter((s) => s.id !== id);
+    delete this.blob.drafts[id];
     this.write();
+  }
+
+  getDraft(sessionId: string) {
+    return this.blob.drafts[sessionId] ?? '';
+  }
+  /** 글자를 칠 때마다 불리므로 화면을 다시 그리게 하지 않는다. 없는 상담의 초안은 받지 않는다 */
+  setDraft(sessionId: string, text: string) {
+    const t = text.slice(0, 500);
+    if ((this.blob.drafts[sessionId] ?? '') === t) return;
+    if (t.trim() && this.getSession(sessionId)) this.blob.drafts[sessionId] = t;
+    else delete this.blob.drafts[sessionId];
+    this.write(false);
   }
 
   listPartners() {
@@ -183,7 +204,7 @@ export class LocalSessionStore implements SessionStore {
   }
 
   clearAll() {
-    this.blob = { sessions: [], partners: [], analyses: [] };
+    this.blob = { sessions: [], partners: [], analyses: [], drafts: {} };
     try {
       this.storage?.removeItem(KEY);
     } catch {

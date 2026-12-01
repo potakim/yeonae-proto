@@ -3672,3 +3672,27 @@ input[type='file'] {
 .bottom-tab button {
   color: #8b95a1;
 }
+
+/* 상담 시작 전 보관 안내 — 원문과 기억 요약을 두 줄로 (9차 리뷰 02) */
+.keep-note {
+  margin: 4px auto 12px;
+  padding: 10px 14px;
+  max-width: 320px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.keep-note > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.keep-note dt {
+  font-weight: 600;
+}
+.keep-note dd {
+  margin: 0;
+  opacity: 0.75;
+  text-align: right;
+}

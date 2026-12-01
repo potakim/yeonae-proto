@@ -1,4 +1,3 @@
-import { joinTalk } from '../lib/ai/chat';
 import { useState } from 'react';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, SECTIONS, byId, hubOf, nameOf, visibleFor, type Character } from '../data/characters';
@@ -156,13 +155,13 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
           </div>
           <div className="section-body">
             {recent.map(({ s, c }, i) => {
-              const last = [...s.messages].reverse().find((m) => m.role === 'assistant');
               return (
                 <button key={s.id} className={`chat-list-row${i === recent.length - 1 ? ' last' : ''}`} onClick={() => onResume(c, s)}>
                   <Avatar c={c} size={48} />
                   <span className="chat-list-text">
                     <strong>{nameOf(c, hub)}</strong>
-                    <span>{last ? joinTalk(last.content) : s.title}</span>
+                    {/* 옆 사람에게 상담 내용이 보이지 않게 본문·제목은 목록에 쓰지 않는다 (9차 리뷰 01) */}
+                    <span>눌러서 이어가기</span>
                   </span>
                   <span className="chat-list-meta">
                     <span>{formatWhen(s.updatedAt)}</span>

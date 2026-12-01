@@ -1,5 +1,4 @@
 import { Icon } from './Icon';
-import { SHOW_DEV } from '../lib/build-flags';
 import { useState } from 'react';
 import type { Character } from '../data/characters';
 import { useSessionStore } from '../lib/sessions/context';
@@ -113,7 +112,7 @@ export default function ChatSidebar({
             </button>
           </div>
         )}
-        <p className="hint">이 기기에만 저장돼요.{SHOW_DEV && ' (개발 메모: 실서비스는 암호화 저장 · 30일 후 파기)'}</p>
+        <p className="hint">이 기기에만 저장돼요.</p>
       </aside>
       {sheet && (
         <SessionSheet

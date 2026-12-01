@@ -28,6 +28,8 @@ interface Msg {
   tarot?: TarotDraw;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
   voided?: boolean;
+  /** 답을 받지 않기로 한 사용자 메시지 ("답장하지 마") */
+  noReply?: boolean;
   /** 서화: 이 답에 쓰인 사주 근거 카드 (서버 계산값) */
   evidence?: Evidence[];
 }
@@ -90,7 +92,12 @@ export default function ChatPage({
   const isTarot = persona.id === 'tarot';
   // 입력창 가이드: 캐릭터별 예시를 돌아가며 보여준다 (피드백 11/11)
   const placeholder = msgs.filter((m) => m.role === 'user').length === 0 ? `예) ${guidePrompts[0]}` : '고민을 적어 주세요';
-  const [input, setInput] = useState('');
+  // 보내기 전 초안은 상담별로 이 기기에 남긴다. 같은 상담을 다시 열면 입력창에 돌아온다 (9차 리뷰 04)
+  const [input, setInputState] = useState(() => store.getDraft(session.id));
+  const setInput = (v: string) => {
+    setInputState(v);
+    store.setDraft(session.id, v);
+  };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -180,6 +187,7 @@ export default function ChatPage({
 
   const submit = async (typed: string, text: string) => {
     const userTurnsBefore = msgs.filter((m) => m.role === 'user').length;
+    if (store.getDraft(session.id)) store.setDraft(session.id, '');
     // 순차 말풍선이 다 뜨기 전에 보냈으면, 화면에 보인 대사까지만 남긴다 (노션 IA 2026-11-27)
     let base = msgs;
     if (stagedAt !== null && msgs[stagedAt]?.role === 'assistant') {
@@ -190,10 +198,17 @@ export default function ChatPage({
     setStagedAt(null);
     const next: Msg[] = [...base, { role: 'user', content: text }];
     setMsgs(next);
+    // 보낸 메시지는 답을 기다리지 않고 바로 저장한다. 답이 오기 전에 새로고침해도 문장이 남고, 한 번만 남는다 (9차 리뷰 19)
+    persist(next, typed, userTurnsBefore);
+    await requestReply(next, typed, userTurnsBefore);
+  };
+
+  /** 마지막 사용자 메시지에 대한 답을 받는다. 다시 받을 때도 사용자 메시지는 늘지 않는다 */
+  const requestReply = async (next: Msg[], typed: string, userTurnsBefore: number) => {
     setLoading(true);
     setError(null);
     try {
-      const shownCards = msgs.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
+      const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
       const r = await postApi<{ reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> }>('/api/chat', {
         hub,
         userAge: age,
@@ -209,8 +224,9 @@ export default function ChatPage({
       if (r.episodes) setEpisodes(r.episodes);
       // "답장하지 마" — 서버가 아무 말도 보내지 않는다. 사용자 메시지만 남긴다
       if (r.silent || !r.reply) {
-        setMsgs(next);
-        persist(next, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
+        const quiet = next.map((m, i) => (i === next.length - 1 ? { ...m, noReply: true } : m));
+        setMsgs(quiet);
+        persist(quiet, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
         return;
       }
       const all: Msg[] = [...next, { role: 'assistant', content: r.reply, card: r.card, help: r.safety?.help ?? null, ...(r.evidence?.length ? { evidence: r.evidence } : {}) }];
@@ -224,13 +240,15 @@ export default function ChatPage({
       setMsgs(all);
       persist(all, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
     } catch (e) {
+      // 보낸 메시지는 이미 저장돼 있다. 입력창으로 되돌리지 않고 '답변 다시 받기'로 이어 간다
       setError(e instanceof Error ? e.message : String(e));
-      setMsgs(msgs); // 실패한 메시지는 입력창으로 되돌림
-      setInput(typed);
     } finally {
       setLoading(false);
     }
   };
+  // 답을 받지 못한 채 남은 사용자 메시지 (전송 직후 새로고침, 네트워크 오류)
+  const lastMsg = msgs[msgs.length - 1];
+  const awaiting = !isTarot && !loading && lastMsg?.role === 'user' && !lastMsg.noReply;
 
   // 「서화에게 내 사주 풀어보기」로 들어오면 첫 질문을 대신 보내 준다 (빈 대화에서 한 번만)
   const autoSent = useRef(false);
@@ -260,7 +278,21 @@ export default function ChatPage({
           {session.origin === 'continue' ? '이전 상담의 요약을 가지고 시작해요.' : session.origin === 'partner' ? `${memo.partner || '그 사람'}에 대한 새 고민이에요.` : '다른 캐릭터에서 넘어온 상담이에요.'}
         </p>
       )}
-      <p className="hint center">{birth ? 'AI가 내 사주 정보를 바탕으로 작성한 풀이예요. 대화는 이 기기에만 저장돼요.' : 'AI가 답하는 대화예요. 대화는 이 기기에만 저장돼요.'}</p>
+      <p className="hint center">{birth ? 'AI가 내 사주 정보를 바탕으로 작성한 풀이예요.' : 'AI가 답하는 대화예요.'}</p>
+      {/* 고민을 적기 전에 무엇이 어디에 남는지 알려 준다 (9차 리뷰 02). 실서비스의 보관 기간은 정책이 정해지면 여기에 적는다 */}
+      {msgs.length === 0 && (
+        <dl className="keep-note">
+          <div>
+            <dt>대화 원문</dt>
+            <dd>이 기기에만 저장돼요</dd>
+          </div>
+          <div>
+            <dt>기억 요약·쓰던 글</dt>
+            <dd>이 기기에만 저장돼요</dd>
+          </div>
+        </dl>
+      )}
+      {msgs.length > 0 && <p className="hint center">대화는 이 기기에만 저장돼요.</p>}
       <div className="chat-list">
         <Bubble who={who} text={greet} />
         {msgs.map((m, i) =>
@@ -301,6 +333,13 @@ export default function ChatPage({
           </>
         )}
         {loading && (isTarot && msgs[msgs.length - 1]?.tarot ? <CrystalBall /> : <TypingBubble who={who} />)}
+        {awaiting && (
+          <div className="guide-row">
+            <button className="btn-secondary" onClick={() => void requestReply(msgs, lastMsg.content, msgs.filter((m) => m.role === 'user').length - 1)}>
+              답변 다시 받기
+            </button>
+          </div>
+        )}
         {retryToken && !loading && (
           <div className="guide-row">
             <button className="btn-secondary" onClick={() => void tarotRead(retryToken, msgs)}>

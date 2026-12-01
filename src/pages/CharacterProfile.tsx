@@ -17,7 +17,8 @@ interface Props {
   onResume: (c: Character) => void;
   onAnalyses: (c: Character) => void;
   /** 최근 세션 */
-  recent?: { title: string; when: number } | null;
+  /** 최근 상담 — 내용이 드러나지 않게 시각만 받는다 (9차 리뷰 01) */
+  recent?: { when: number } | null;
 }
 
 export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null }: Props) {
@@ -137,7 +138,7 @@ export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, o
             </>
           )}
           <dt>최근 이용 기록</dt>
-          <dd className="muted">{recent ? `${recent.title} · ${formatWhen(recent.when)}` : '아직 대화한 적이 없어요'}</dd>
+          <dd className="muted">{recent ? `${formatWhen(recent.when)}에 대화했어요` : '아직 대화한 적이 없어요'}</dd>
         </dl>
       </div>
 

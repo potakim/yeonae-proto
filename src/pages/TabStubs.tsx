@@ -1,4 +1,3 @@
-import { joinTalk } from '../lib/ai/chat';
 import { Icon } from '../components/Icon';
 import { useState } from 'react';
 import { SPEECH_OPTIONS, loadSpeech, saveSpeech, type SpeechSetting } from '../lib/speech';
@@ -27,7 +26,6 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
       ) : (
         <div className="list-card">
           {rows.map(({ s, c }, i) => {
-            const last = [...s.messages].reverse().find((m) => m.role === 'assistant');
             const count = store.listSessions(c.id).length;
             return (
               <button key={c.id} className={`chat-list-row${i === rows.length - 1 ? ' last' : ''}`} onClick={() => onResume(c, s)} onContextMenu={(e) => (e.preventDefault(), onOpen(c))}>
@@ -36,7 +34,7 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
                   <strong>
                     {nameOf(c, hub)} <em className="ai-badge">AI</em>
                   </strong>
-                  <span>{last ? joinTalk(last.content) : s.title}</span>
+                  <span>눌러서 이어가기</span>
                 </span>
                 <span className="chat-list-meta">
                   <span>{formatWhen(s.updatedAt)}</span>
@@ -47,7 +45,7 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
           })}
         </div>
       )}
-      <p className="foot-note">상담 내용은 이 기기에만 저장돼요. 캐릭터를 길게 누르면 프로필을 볼 수 있어요.</p>
+      <p className="foot-note">상담 내용은 이 기기에만 저장되고, 목록에는 내용이 보이지 않아요. 캐릭터를 길게 누르면 프로필을 볼 수 있어요.</p>
     </div>
   );
 }

@@ -24,7 +24,8 @@ interface Props {
   onAsk: (c: Character, ask: ProfileAsk) => void;
   onResume: (c: Character) => void;
   onAnalyses: (c: Character) => void;
-  recent?: { title: string; when: number } | null;
+  /** 최근 상담 — 내용이 드러나지 않게 시각만 받는다 (9차 리뷰 01) */
+  recent?: { when: number } | null;
 }
 
 const H0 = 441; // 첫 진입 사진 높이

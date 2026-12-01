@@ -56,7 +56,7 @@ describe('상담 캐릭터 프로필 화면 (8차 리뷰 2026-11-26)', () => {
     expect(goeun.tagline).toBe('결혼 준비 중인 선배 · 내 편에서 해결 방법');
     expect(goeun.showcase!.sample.user).toBe('매번 제가 언제 볼지 물어보는 게 싫어요.');
     expect(goeun.asks!.map((a) => a.label)).toEqual(['나만 먼저 연락하는 것 같아요', '싸우지 않고 마음을 전하고 싶어요', '결혼 이야기를 꺼내기 어려워요']);
-    expect(goeun.showcase!.note.title).toBe('대화 원문은 30일 뒤 자동으로 지워져요');
+    expect(goeun.showcase!.note.title).toBe('대화는 이 기기에만 저장돼요');
     expect(four[0].showcase!.note.title).toBe('무료로 대화할 수 있어요');
   });
 });

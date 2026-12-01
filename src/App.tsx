@@ -19,7 +19,7 @@ import { SessionProvider, useSessionStore } from './lib/sessions/context';
 import { memoForNew, type Session } from './lib/sessions/store';
 import SessionSheet from './components/SessionSheet';
 import AnalysesSheet from './components/AnalysesSheet';
-import { validAge } from './lib/ai/personas';
+import { loadProfile, saveProfile } from './lib/profile-store';
 
 export type Screen = 'home' | 'saju' | 'personality' | 'chat' | 'compat' | 'kakao' | 'detective';
 export type HubCharacter = '형' | '언니';
@@ -32,15 +32,6 @@ export default function App() {
   );
 }
 
-const AGE_KEY = 'yeonae.age';
-function readAge(): number | null {
-  try {
-    return validAge(Number(localStorage.getItem(AGE_KEY) ?? NaN));
-  } catch {
-    return null;
-  }
-}
-
 function Shell() {
   const store = useSessionStore();
   const [tab, setTab] = useState<Tab>('home');
@@ -50,18 +41,18 @@ function Shell() {
   const [screen, setScreen] = useState<Screen>('home');
   const [profile, setProfile] = useState<Character | null>(null); // 서비스 프로필 모달
   const [current, setCurrent] = useState<Character | null>(null); // 지금 대화 중인 캐릭터
-  const [hub, setHub] = useState<HubCharacter>('형');
-  // 사용자 나이 — 프로토타입 임시 입력 (실서비스: 토스 로그인 생년월일로 서버가 계산). 비어 있으면 캐릭터가 나이를 지어내지 않는다
-  const [age, setAgeState] = useState<number | null>(readAge);
-  const setAge = (v: number | null) => {
-    setAgeState(v);
-    try {
-      if (v === null) localStorage.removeItem(AGE_KEY);
-      else localStorage.setItem(AGE_KEY, String(v));
-    } catch {
-      /* ignore */
-    }
-  };
+  // 성별·나이 — 프로토타입 임시 입력 (실서비스: 토스 로그인 정보로 서버가 정한다). 바꾸는 즉시 이 기기에 저장하고,
+  // 새로고침해도 같은 값으로 즐겨찾기·추천을 그린다 (9차 리뷰 13). 나이가 비어 있으면 캐릭터가 나이를 지어내지 않는다
+  const [me, setMe] = useState(loadProfile);
+  const { hub, age } = me;
+  const update = (patch: Partial<typeof me>) =>
+    setMe((prev) => {
+      const next = { ...prev, ...patch };
+      saveProfile(next);
+      return next;
+    });
+  const setHub = (v: HubCharacter) => update({ hub: v });
+  const setAge = (v: number | null) => update({ age: v });
   const favorites = useFavorites(hubOf(hub).id);
   // 내 출생 정보 — 이 기기에만 저장 (서화 채팅·궁합에 재사용). 실서비스: 토스 로그인 정보 + 서버 저장
   const [birth, setBirthState] = useState<StoredBirth | null>(loadBirth);
@@ -150,7 +141,7 @@ function Shell() {
     <div className="app">
       {!inTabRoot && (
         <header className="topbar">
-          <button className="topbar-back" onClick={backHome} aria-label="홈으로">
+          <button className="topbar-back" onClick={backHome} aria-label={tab === 'talk' ? '대화 목록으로 돌아가기' : tab === 'home' ? '홈으로 돌아가기' : '뒤로 가기'}>
             <Icon name="back" size={24} />
           </button>
           <span className="topbar-title">{title}</span>
@@ -210,7 +201,7 @@ function Shell() {
               onAnalyses={(c) => setAnalysesFor(c)}
               recent={(() => {
                 const last = store.listSessions(profile.id)[0];
-                return last ? { title: last.title, when: last.updatedAt } : null;
+                return last ? { when: last.updatedAt } : null;
               })()}
             />
           );
