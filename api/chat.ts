@@ -1,7 +1,7 @@
 /**
  * POST /api/chat — 캐릭터 채팅, 경량 모델.
  * 본문: { hub, character?, userAge?, messages: [{ role, content }], memo?: ChatMemo, shownCards?: Card[], profile?: { type?, dayPillar? }, birth?: SajuInput, speech?: 'formal' | 'casual',
- *         episodes?: EpisodeState, episodeId?: string }
+ *         episodes?: EpisodeState, episodeId?: string, topic?: string }
  * 상담 캐릭터 4인(기훈·고은·성현·소영)은 ver.2 구조다: 고정 프롬프트 + 이번 턴에 서버가 고른 참고 사례 0~1개.
  * episodes 는 상담별 사례 상태(예고함·들려줌)이고 응답으로 갱신본을 돌려준다. episodeId 는 고민 버튼에 연결된 사례다.
  * character 가 seohwa 면 birth 가 필수다. 서버가 사주를 계산해 프롬프트에 넣고, 답에 쓰인 근거 카드(evidence)를 계산값으로 만들어 돌려준다.
@@ -43,6 +43,12 @@ import { CHARACTER_PROMPTS, EPISODES, PERSONA_V2_VERSION } from '../server/perso
 import { NO_REPLY, nextEpisodeState, sanitizeEpisodeState, selectEpisode } from '../server/persona-v2/select.js';
 import { pinFor } from '../server/persona-v2/pins.js';
 import { isV2Id } from '../server/persona-v2/types.js';
+
+/** 고민 버튼 문장(topic)이 고쳐 보낸 첫 메시지 안에 그대로 남아 있을 때만 버튼으로 본다. 통째로 다른 말을 썼으면 자유 입력이다 */
+function topicOf(topic: unknown, text: string): string {
+  const n = (s: string) => s.replace(/[^가-힣a-zA-Z0-9]/g, '');
+  return typeof topic === 'string' && topic.length <= 80 && n(topic) && n(text).includes(n(topic)) ? topic : text;
+}
 
 export async function handleChat(request: Request, deps: HandlerDeps = {}): Promise<Response> {
   const env = deps.env ?? process.env;
@@ -102,7 +108,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   }
   const prevUser = [...msgs.slice(0, -1)].reverse().find((m) => m.role === 'user')?.content ?? '';
   const picked = v2Id
-    ? selectEpisode(episodes, { userText: last.content, prevUserText: prevUser, pinnedId: typeof body.episodeId === 'string' ? body.episodeId : userTurns === 1 ? pinFor(v2Id, last.content) : null, state: epState, risk: strong })
+    ? selectEpisode(episodes, { userText: last.content, prevUserText: prevUser, pinnedId: typeof body.episodeId === 'string' ? body.episodeId : userTurns === 1 ? pinFor(v2Id, topicOf(body.topic, last.content)) : null, state: epState, risk: strong })
     : null;
 
   if (rateLimited(request, 'chat', 20)) return strong ? fallback() : json(429, { error: '대화가 너무 빨라요. 잠깐 쉬었다 해요.' });

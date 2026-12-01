@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, SECTIONS, byId, hubOf, nameOf, visibleFor, type Character } from '../data/characters';
 import { todaysConcerns } from '../data/concerns';
 import { isOn } from '../lib/flags';
+import { searchHome } from '../lib/home-search';
 import CharacterRow, { Avatar } from '../components/CharacterRow';
 import ConcernSheet from '../components/ConcernSheet';
 import { Icon, type IconName } from '../components/Icon';
@@ -18,10 +19,10 @@ interface Props {
   onOpen: (c: Character) => void;
   /** 이어서 상담 — 그 상담을 바로 연다 */
   onResume: (c: Character, s: Session) => void;
-  /** 고른 고민으로 상담 시작 */
+  /** 고른 고민을 입력창에 채워 상담방을 연다 (보내기는 사용자가 누른다) */
   onTopic: (text: string) => void;
-  /** 캐릭터의 기능 화면으로 바로 (카톡 분석 예시의 '캡처 올리기') */
-  onStart: (c: Character) => void;
+  /** 카톡 분석 예시의 '캡처 올리기' — 스크린샷 탭이 선택된 채로 연다 */
+  onCapture: (c: Character) => void;
 }
 
 function Section({
@@ -83,9 +84,20 @@ function KakaoExample({ onUpload }: { onUpload: () => void }) {
   );
 }
 
-export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onResume, onTopic, onStart }: Props) {
+export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onResume, onTopic, onCapture }: Props) {
   const store = useSessionStore();
   const [concernSheet, setConcernSheet] = useState(false);
+  // 검색 (9차 리뷰 12): 돋보기를 누르면 상단이 입력창으로 바뀌고, 입력한 단어와 맞는 상담사·고민만 남긴다
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searching) searchRef.current?.focus();
+  }, [searching]);
+  const closeSearch = () => {
+    setQuery('');
+    setSearching(false);
+  };
   // 이어서 상담: 사용자가 한 번이라도 말한 상담 중 최근 것 (캐릭터별 1개, 최대 2개)
   const recent: { s: Session; c: Character }[] = [];
   for (const s of store.listSessions().sort((a, b) => b.updatedAt - a.updatedAt)) {
@@ -99,6 +111,8 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
   const counselor = hubOf(hub);
   const introOn = isOn('intro_tab');
   const visible = visibleFor(hub, introOn);
+  const q = searching ? query.trim() : '';
+  const found = searchHome(q, visible, hub);
   const favs = favorites.ids.map((id) => visible.find((c) => c.id === id)).filter(Boolean) as Character[];
 
   return (
@@ -107,10 +121,31 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
         <span className="logo" aria-hidden>
           ♥
         </span>
-        <h1>모두의 연애</h1>
-        <button className="icon-btn" aria-label="검색">
-          <Icon name="search" size={20} />
-        </button>
+        {searching ? (
+          <>
+            <input
+              ref={searchRef}
+              className="home-search"
+              type="text"
+              enterKeyHint="search"
+              placeholder="상담사나 고민을 검색해 보세요"
+              aria-label="상담사·고민 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && closeSearch()}
+            />
+            <button className="icon-btn" aria-label="검색어 지우기" onClick={closeSearch}>
+              <Icon name="close" size={20} />
+            </button>
+          </>
+        ) : (
+          <>
+            <h1>모두의 연애</h1>
+            <button className="icon-btn" aria-label="검색" onClick={() => setSearching(true)}>
+              <Icon name="search" size={20} />
+            </button>
+          </>
+        )}
       </header>
 
       {/* 내 프로필 카드 — 프로토타입: 성별·나이를 임시로 입력받는다 (실서비스는 토스 로그인 성별·생년월일) */}
@@ -147,6 +182,45 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
           </label>
         </span>
       </div>
+
+      {q ? (
+        <>
+          <Section icon="user" title={`상담사 (${found.characters.length})`}>
+            {found.characters.length === 0 ? (
+              <p className="empty">맞는 상담사가 없어요</p>
+            ) : (
+              found.characters.map((c, i) => <CharacterRow key={c.id} c={c} hub={hub} onOpen={onOpen} last={i === found.characters.length - 1} />)
+            )}
+          </Section>
+          <Section icon="heart" title={`고민 주제 (${found.concerns.length})`}>
+            {found.concerns.length === 0 ? (
+              <p className="empty">맞는 고민 주제가 없어요</p>
+            ) : (
+              found.concerns.map((x) => (
+                <button key={x} className="sheet-row" onClick={() => onTopic(x)}>
+                  <strong>{x}</strong>
+                </button>
+              ))
+            )}
+          </Section>
+        </>
+      ) : (
+        <>
+          {/* 상담사를 아직 고르지 않은 사람도 첫 화면에서 고민으로 시작할 수 있게 위로 올렸다 (9차 리뷰 11) */}
+      <Section icon="heart" title="오늘의 고민">
+        <div className="reco-scroll">
+          {concerns.map((x, i) => (
+            <button key={x} className={`reco-card${i === 1 ? ' violet' : ''}`} onClick={() => onTopic(x)}>
+              <span className="reco-label">오늘의 고민</span>
+              <strong>{x}</strong>
+              <span>이 고민 고르기</span>
+            </button>
+          ))}
+        </div>
+        <button className="btn-text concern-more" onClick={() => setConcernSheet(true)}>
+          다른 고민 보기
+        </button>
+      </Section>
 
       {recent.length > 0 && (
         <section className="section resume">
@@ -190,25 +264,13 @@ export default function Home({ hub, setHub, age, setAge, favorites, onOpen, onRe
             {list.map((c, i) => (
               <CharacterRow key={c.id} c={c} hub={hub} onOpen={onOpen} last={i === list.length - 1} />
             ))}
-            {s.key === 'kakao' && byId('yeosachin') && <KakaoExample onUpload={() => onStart(byId('yeosachin')!)} />}
+            {s.key === 'kakao' && byId('yeosachin') && <KakaoExample onUpload={() => onCapture(byId('yeosachin')!)} />}
           </Section>
         );
       })}
 
-      <Section icon="heart" title="오늘의 고민">
-        <div className="reco-scroll">
-          {concerns.map((x, i) => (
-            <button key={x} className={`reco-card${i === 1 ? ' violet' : ''}`} onClick={() => onTopic(x)}>
-              <span className="reco-label">오늘의 고민</span>
-              <strong>{x}</strong>
-              <span>이 고민 고르기</span>
-            </button>
-          ))}
-        </div>
-        <button className="btn-text concern-more" onClick={() => setConcernSheet(true)}>
-          다른 고민 보기
-        </button>
-      </Section>
+        </>
+      )}
 
       <p className="foot-note">
         사주·성격유형·궁합·카톡 통계는 코드로 계산하고, 풀이와 대화는 생성형 AI가 써요. 재미와 참고용으로 봐 주세요.

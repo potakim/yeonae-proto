@@ -3696,3 +3696,24 @@ input[type='file'] {
   opacity: 0.75;
   text-align: right;
 }
+
+/* 프로필이 열린 동안 inert 를 걸기 위한 묶음 — 레이아웃에는 관여하지 않는다 (9차 리뷰 16) */
+.app-under {
+  display: contents;
+}
+/* 홈 검색 입력창 (9차 리뷰 12) */
+.home-search {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+.home-search:focus {
+  outline: 2px solid var(--brand, #ef3898);
+  outline-offset: 1px;
+}

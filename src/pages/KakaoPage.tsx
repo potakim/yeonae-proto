@@ -58,7 +58,8 @@ async function shrink(file: File): Promise<Shot> {
   return { name: file.name, data: url.split(",")[1], preview: url };
 }
 
-export default function KakaoPage() {
+/** initialMode: 홈의 '캡처 올리기'로 들어오면 스크린샷 탭이 선택된 채로 연다 (9차 리뷰 15) */
+export default function KakaoPage({ initialMode = "text" }: { initialMode?: "text" | "shot" }) {
   const [agreed, setAgreed] = useState(false);
   const [shots, setShots] = useState<Shot[]>([]);
   const [note, setNote] = useState("");
@@ -67,7 +68,7 @@ export default function KakaoPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   // 11/11 피드백: 대화 내보내기 텍스트 (파일 또는 붙여넣기) → 코드 파싱 → "나" 선택 → 기간 필터
-  const [mode, setMode] = useState<"text" | "shot">("text");
+  const [mode, setMode] = useState<"text" | "shot">(initialMode);
   const [rawText, setRawText] = useState("");
   const [parsed, setParsed] = useState<ParsedChat | null>(null);
   const [me, setMe] = useState("");

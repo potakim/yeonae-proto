@@ -6,8 +6,9 @@
  *  - 대화 시작 버튼은 시트 콘텐츠의 맨 끝.
  * 치수·색·동작은 노션 첨부 goeun-profile-mockup.html 을 따른다: 사진 441px → 176px, 말풍선은 진행도 55%에서 사라짐,
  *   원형 사진은 경계에 걸친 104px 에서 줄어든 사진 안쪽 64px 로.
- * 목업에서도 미정인 항목(임시 결정): 고민 카드는 바로 전송 / 더보기 = 즐겨찾기·이어서 대화·저장된 분석 / 뒤로·닫기 = 홈.
+ * 목업에서도 미정인 항목(임시 결정): 고민 카드는 입력창에 채우기(9차 23) / 더보기 = 즐겨찾기·이어서 대화·저장된 분석 / 뒤로·닫기 = 홈.
  */
+import { useEscape } from '../lib/use-escape';
 import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter } from '../App';
 import { avatarUrl, coverUrl, heroUrl, profilePhotoUrl, type Character, type ProfileAsk } from '../data/characters';
@@ -26,16 +27,28 @@ interface Props {
   onAnalyses: (c: Character) => void;
   /** 최근 상담 — 내용이 드러나지 않게 시각만 받는다 (9차 리뷰 01) */
   recent?: { when: number } | null;
+  /** Esc 로 닫기를 들을지 (위에 다른 시트가 열려 있으면 false) */
+  escActive?: boolean;
 }
 
 const H0 = 441; // 첫 진입 사진 높이
 const H1 = 176; // 시트 확장 후 사진 높이
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export default function CounselorProfile({ c, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null }: Props) {
+export default function CounselorProfile({ c, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null, escActive = true }: Props) {
   const sc = c.showcase!;
   const root = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
+  // 키보드: 열리면 첫 초점은 닫기 버튼. Esc 는 더보기 메뉴가 열려 있으면 메뉴만 닫고 그 버튼에 초점을 돌리고, 아니면 프로필을 닫는다 (9차 리뷰 16·17)
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => closeBtn.current?.focus(), []);
+  useEscape(escActive, () => {
+    if (menu) {
+      setMenu(false);
+      moreBtn.current?.focus();
+    } else onClose();
+  });
   const hero = coverUrl(c) ?? heroUrl(c);
   const avatar = profilePhotoUrl(c) ?? avatarUrl(c);
 
@@ -75,18 +88,18 @@ export default function CounselorProfile({ c, favorite, onToggleFavorite, onClos
   }, []);
 
   return (
-    <div className="cp" ref={root} role="dialog" aria-label={`${c.name} 프로필`}>
+    <div className="cp" ref={root} role="dialog" aria-modal="true" aria-label={`${c.name} 프로필`}>
       <header className="cp-head">
         <button className="cp-back" onClick={onClose} aria-label="뒤로">
           <Icon name="back" size={24} strokeWidth={2} />
         </button>
         <strong>모두의 연애</strong>
         <span className="cp-head-actions">
-          <button onClick={() => setMenu((m) => !m)} aria-label="더보기" aria-expanded={menu}>
+          <button ref={moreBtn} onClick={() => setMenu((m) => !m)} aria-label="더보기" aria-expanded={menu} aria-haspopup="menu">
             <Icon name="more" size={20} />
           </button>
           <i aria-hidden />
-          <button onClick={onClose} aria-label="닫기">
+          <button ref={closeBtn} onClick={onClose} aria-label="닫기">
             <Icon name="close" size={20} />
           </button>
         </span>

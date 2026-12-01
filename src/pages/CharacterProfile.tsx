@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { useEscape } from '../lib/use-escape';
 import type { HubCharacter } from '../App';
 import { CATEGORY_LABEL, heroUrl, nameOf, type Character, type ProfileAsk } from '../data/characters';
 import { Icon } from '../components/Icon';
@@ -19,14 +21,20 @@ interface Props {
   /** 최근 세션 */
   /** 최근 상담 — 내용이 드러나지 않게 시각만 받는다 (9차 리뷰 01) */
   recent?: { when: number } | null;
+  /** Esc 로 닫기를 들을지 (위에 다른 시트가 열려 있으면 false) */
+  escActive?: boolean;
 }
 
-export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null }: Props) {
+export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null, escActive = true }: Props) {
   const name = nameOf(c, hub);
+  // 키보드: 열리면 첫 초점은 닫기 버튼, Esc 로 닫는다 (9차 리뷰 16·17)
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => closeBtn.current?.focus(), []);
+  useEscape(escActive, onClose);
   const disabled = c.screen === null;
   const hero = heroUrl(c);
   return (
-    <div className="profile" style={{ ['--hero' as string]: c.bg }}>
+    <div className="profile" role="dialog" aria-modal="true" aria-label={`${name} 프로필`} style={{ ['--hero' as string]: c.bg }}>
       {/* 풀블리드 영역 — 일러스트가 오면 background-image 로 교체 */}
       <div className={`profile-hero${hero ? ' has-image' : ''}`} style={hero ? { backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.7) 100%), url(${hero})` } : undefined}>
         {!hero && (
@@ -35,7 +43,7 @@ export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, o
           </div>
         )}
         <div className="profile-top">
-          <button className="hero-btn" onClick={onClose} aria-label="닫기">
+          <button ref={closeBtn} className="hero-btn" onClick={onClose} aria-label="닫기">
             <Icon name="close" size={18} />
           </button>
           <span className="hero-actions">

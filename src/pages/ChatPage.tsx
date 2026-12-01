@@ -219,6 +219,7 @@ export default function ChatPage({
         ...(birth ? { birth } : {}),
         ...speechParam(loadSpeech()),
         ...(episodes ? { episodes } : {}),
+        ...(session.topic && userTurnsBefore === 0 ? { topic: session.topic } : {}),
         messages: next.map(({ role, content }) => ({ role, content })),
       });
       if (r.episodes) setEpisodes(r.episodes);

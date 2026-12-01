@@ -35,6 +35,8 @@ export interface Session {
   messages: StoredMsg[];
   /** 상담 캐릭터 ver.2: 이 상담에서 예고했거나 들려준 참고 사례 (서버가 갱신해 돌려준 값을 그대로 보관) */
   episodes?: { teased: string[]; told: string[]; pending: string | null };
+  /** 홈·프로필에서 고른 고민 문장 (입력창에 채워 준 원문). 고쳐 보내도 연결된 참고 사례를 찾는 데 쓴다 */
+  topic?: string;
   pinned?: boolean;
   createdAt: number;
   updatedAt: number;
