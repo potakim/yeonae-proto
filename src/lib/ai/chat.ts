@@ -10,7 +10,7 @@ import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type
  *  - 키워드 규칙은 안전망으로만 남긴다: 명백한 현재형 자해·자살 표현이면 모델 판정과 무관하게 도움 안내를 붙이고,
  *    모델을 부를 수 없을 때는 고정 문구로 답한다.
  */
-export const CHAT_PROMPT_VERSION = 'chat-2026-11-30.1';
+export const CHAT_PROMPT_VERSION = 'chat-2026-12-02.1';
 export type Hub = '형' | '언니';
 
 export const CARDS = ['none', 'kakao', 'compat', 'fortune', 'personality'] as const;
@@ -111,10 +111,17 @@ const FOLLOW_UP_RULES = `- 사용자의 지금 말과 바로 앞 대화를 함�
 
 /** 성현 연속 말풍선 구분자 (노션 IA 「이성현 대화방의 연속 말풍선」). 단독 줄에서만 나눈다 */
 export const TALK_SPLIT = '[[톡]]';
-/** reply 를 말풍선으로 나눈다. 구분자가 없으면 원문 전체가 하나다 */
+/**
+ * reply 를 말풍선으로 나눈다. 구분자가 없으면 원문 전체가 하나다.
+ * 실제 모델은 구분자를 단독 줄이 아니라 줄 맨 앞("[[톡]] 문장")에 붙여 쓰기도 한다(2026-12-02 배포본 확인).
+ * 그래서 줄 맨 앞의 구분자면 모두 나누는 자리로 보고, 문장 중간에 남은 구분자는 화면에 보이지 않게 지운다.
+ */
 export function splitTalk(reply: string): string[] {
-  const parts = reply.split(/^[ \t]*\[\[톡\]\][ \t]*$/m).map((s) => s.trim()).filter(Boolean);
-  return parts.length ? parts : [reply.trim()];
+  const parts = reply
+    .split(/^[ \t]*\[\[톡\]\][ \t]*/m)
+    .map((s) => s.replace(/[ \t]*\[\[톡\]\][ \t]*/g, ' ').trim())
+    .filter(Boolean);
+  return parts.length ? parts : [reply.replace(/\[\[톡\]\]/g, '').trim()];
 }
 /** 구분자를 지운 한 덩어리 (기록·복사용) */
 export const joinTalk = (reply: string) => splitTalk(reply).join('\n\n');
@@ -228,7 +235,7 @@ ${counselor ? FOLLOW_UP_RULES : `- 공감만 반복하거나 질문만 늘어놓
 
 ## 답변 형식
 - ${persona.format.rule}
-- 전체 ${persona.format.maxChars}자 이내. ${v2?.talkSplit ? `말풍선은 단독 줄 ${TALK_SPLIT} 에서만 나눠(인사·짧은 답은 한 개, 반응 뒤에 질문이나 제안이 이어질 때만 보통 두세 개). 빈 줄로 나누지 말고, 복사해서 보낼 문구 안에는 ${TALK_SPLIT} 을 넣지 마.` : '말풍선을 나누고 싶으면 빈 줄 하나로 구분해(최대 5개).'} 목록 기호·번호·마크다운은 쓰지 마.
+- 전체 ${persona.format.maxChars}자 이내. ${v2?.talkSplit ? `말풍선은 단독 줄 ${TALK_SPLIT} 에서만 나눠(인사·짧은 답은 한 개, 반응 뒤에 질문이나 제안이 이어질 때만 보통 두세 개). ${TALK_SPLIT} 은 그 줄에 혼자 써(앞뒤 문장과 같은 줄에 붙이지 마). 예: "첫 말풍선\\n${TALK_SPLIT}\\n둘째 말풍선". 맨 앞과 맨 끝에는 쓰지 말고, 빈 줄로 나누지 말고, 복사해서 보낼 문구 안에는 ${TALK_SPLIT} 을 넣지 마.` : '말풍선을 나누고 싶으면 빈 줄 하나로 구분해(최대 5개).'} 목록 기호·번호·마크다운은 쓰지 마.
 - 매 답에 여러 단계를 다 넣으려 하지 마. 지금 사용자에게 필요한 반응 하나에 집중해.
 ${saju ? `\n${saju}\n` : ''}
 ## memo 갱신
