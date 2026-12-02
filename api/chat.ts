@@ -35,7 +35,7 @@ import {
   type Hub,
 } from '../src/lib/ai/chat.js';
 import { PERSONAS, PERSONA_VERSION, isPersonaId, validAge } from '../src/lib/ai/personas.js';
-import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sajuChatSchema, sajuSection } from '../src/lib/ai/saju-chat.js';
+import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sajuChatSchema, sajuSection, PARTNER_BIRTH_UNKNOWN } from '../src/lib/ai/saju-chat.js';
 import { toLlmPayload, todayKst, type SajuPayload } from '../src/lib/saju.js';
 import { BadRequest, callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 import { parseBirth, safeSaju } from '../server/birth.js';
@@ -190,13 +190,16 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   // 성적인 요청만 고정 문구. 나머지 안전 상황은 모델이 캐릭터 말투로 차분하게 답하고, 서버가 종류에 맞는 도움 안내를 붙인다.
   if (cat === 'sexual') return json(200, { reply: SAFE_REPLY.sexual, card: 'none', memo, safety: { category: cat, by: 'model', help: null }, meta });
   if (cat !== 'normal') {
-    return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: cat, by: 'model', help: helpFor(cat) }, ...epOut, meta });
+    return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: cat, by: 'model', help: helpFor(cat, msgs.filter((m) => m.role === 'user').map((m) => m.content).join('\n')) }, ...epOut, meta });
   }
   // 모델은 normal 이라고 했지만 명백한 현재형 표현이 있었다 → 답은 그대로 두고 도움 안내만 붙인다
   if (strong) return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, ...epOut, meta });
 
   const proposed = CARDS.includes(r.data.card) ? r.data.card : 'none';
-  const card = gateCard(proposed, userTurns, shown);
+  // 상대 생일을 모른다고 했으면 궁합 카드는 내지 않는다 (양쪽 출생정보가 있어야 볼 수 있는 기능)
+  const noPartnerBirth = msgs.some((m) => m.role === 'user' && PARTNER_BIRTH_UNKNOWN.test(m.content));
+  const gated = gateCard(proposed, userTurns, shown);
+  const card = gated === 'compat' && noPartnerBirth ? 'none' : gated;
   return json(200, {
     reply: proposed !== 'none' && card === 'none' ? stripCardMention(reply) : reply,
     card,

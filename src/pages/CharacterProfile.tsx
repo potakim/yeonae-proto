@@ -23,9 +23,11 @@ interface Props {
   recent?: { when: number } | null;
   /** Esc 로 닫기를 들을지 (위에 다른 시트가 열려 있으면 false) */
   escActive?: boolean;
+  /** 기본 버튼 문구 (서화: 출생 정보가 없으면 '출생 정보 입력하고 상담 시작') */
+  startLabel?: string;
 }
 
-export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null, escActive = true }: Props) {
+export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, onClose, onStart, onAsk, onResume, onAnalyses, recent = null, escActive = true, startLabel = '대화 시작' }: Props) {
   const name = nameOf(c, hub);
   // 키보드: 열리면 첫 초점은 닫기 버튼, Esc 로 닫는다 (9차 리뷰 16·17)
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -155,7 +157,7 @@ export default function CharacterProfile({ c, hub, favorite, onToggleFavorite, o
           <span aria-hidden>
             <Icon name="message" size={20} />
           </span>
-          {disabled ? '준비 중' : '대화 시작'}
+          {disabled ? '준비 중' : startLabel}
         </button>
         <button className="profile-action" disabled={!recent || (c.screen !== 'chat' && c.screen !== 'saju')} onClick={() => onResume(c)}>
           <span aria-hidden>

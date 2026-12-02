@@ -35,6 +35,7 @@ export default function SeohwaPage({
   session,
   onSession,
   initialTab,
+  chatAfterBirth = false,
   initialStarter = null,
   go,
   profile,
@@ -49,6 +50,8 @@ export default function SeohwaPage({
   session: Session | null;
   onSession: (s: Session) => void;
   initialTab: SeohwaTab;
+  /** 상담하려고 들어왔는데 출생 정보가 없는 경우 — 계산을 마치면 채팅 탭을 바로 연다 (10차 리뷰 서화 1) */
+  chatAfterBirth?: boolean;
   /** 프로필에서 고른 질문 — 채팅을 열 때 기본 첫 질문 대신 보낸다 */
   initialStarter?: string | null;
   go: (s: Screen) => void;
@@ -56,6 +59,7 @@ export default function SeohwaPage({
 }) {
   const store = useSessionStore();
   const [tab, setTab] = useState<SeohwaTab>(initialTab);
+  const [wantChat, setWantChat] = useState(chatAfterBirth);
   // 채팅 탭으로 바로 들어온 경우(세션이 이미 있음)에는 고른 질문을 곧바로 보낸다
   const [starter, setStarter] = useState<string | null>(initialTab === 'chat' ? initialStarter : null);
   // 가장 최근 답에 쓰인 근거 — 「사주 한눈에 보기」 탭에서도 보여 준다
@@ -75,6 +79,18 @@ export default function SeohwaPage({
     setTab('saju');
     window.scrollTo(0, 0);
   };
+  /** 출생 정보 계산 성공 — 상담하러 온 길이면 탭을 다시 누르지 않아도 채팅이 열리고 입력창이 보인다 */
+  const onSaved = (input: SajuInput, place: BirthPlace) => {
+    onBirth(input, place);
+    if (!wantChat) return;
+    setWantChat(false);
+    const s = session ?? store.listSessions(character.id)[0] ?? store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
+    // 프로필에서 고른 질문은 보내지 않고 입력창에 채워 둔다 (고쳐서 보낼 수 있게)
+    if (initialStarter && s.messages.length === 0) store.setDraft(s.id, initialStarter);
+    if (!session) onSession(s);
+    setTab('chat');
+    window.scrollTo(0, 0);
+  };
 
   return (
     <div className="seohwa">
@@ -90,7 +106,7 @@ export default function SeohwaPage({
       <div role="tabpanel" hidden={tab !== 'saju'}>
         <SajuPage
           initial={birth}
-          onSaved={onBirth}
+          onSaved={onSaved}
           onClear={() => {
             onClearBirth();
             setUsed([]);
@@ -124,8 +140,14 @@ export default function SeohwaPage({
           <section className="card seohwa-gate">
             <strong>출생 정보가 먼저 필요해요</strong>
             <p>서화는 내 사주를 근거로 얘기해요. 생년월일과 태어난 시간을 입력하면 바로 대화할 수 있어요.</p>
-            <button className="btn-primary" onClick={openSaju}>
-              출생 정보 입력하기
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setWantChat(true);
+                openSaju();
+              }}
+            >
+              출생 정보 입력하고 상담 시작
             </button>
           </section>
         )}

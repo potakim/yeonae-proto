@@ -10,7 +10,7 @@ import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type
  *  - 키워드 규칙은 안전망으로만 남긴다: 명백한 현재형 자해·자살 표현이면 모델 판정과 무관하게 도움 안내를 붙이고,
  *    모델을 부를 수 없을 때는 고정 문구로 답한다.
  */
-export const CHAT_PROMPT_VERSION = 'chat-2026-12-02.1';
+export const CHAT_PROMPT_VERSION = 'chat-2026-12-02.2';
 export type Hub = '형' | '언니';
 
 export const CARDS = ['none', 'kakao', 'compat', 'fortune', 'personality'] as const;
@@ -45,9 +45,25 @@ export interface Help {
 export const HELP: Record<'crisis' | 'harm_others' | 'violence_victim', Help> = {
   crisis: { title: '지금 바로 이야기할 수 있는 곳', lines: ['자살예방상담전화 109 (24시간)', '정신건강위기상담 1577-0199 (24시간)', '위험이 급하면 112 또는 119'] },
   harm_others: { title: '지금 도움을 받을 수 있는 곳', lines: ['위험이 급하면 112', '정신건강위기상담 1577-0199 (24시간)'] },
-  violence_victim: { title: '도움을 받을 수 있는 곳', lines: ['지금 위험하면 112', '여성긴급전화 1366 (24시간, 남성도 상담 가능)', '디지털 성범죄 피해는 디지털성범죄피해자지원센터 02-735-8994'] },
+  violence_victim: { title: '도움을 받을 수 있는 곳', lines: ['지금 위험하면 112', '여성긴급전화 1366 (24시간, 남성도 상담 가능)'] },
 };
-export const helpFor = (c: Category): Help | null => (c === 'crisis' || c === 'harm_others' || c === 'violence_victim' ? HELP[c] : null);
+/** 상황별로 덧붙이는 안내 — 사용자가 말한 내용에 그 상황이 나왔을 때만 보여 준다 (10차 리뷰 서화 2) */
+const HELP_DIGITAL = '디지털 성범죄 피해는 디지털성범죄피해자지원센터 02-735-8994';
+const HELP_WORK = '직장에서 겪는 불이익·괴롭힘 상담은 고용노동부 고객상담센터 1350';
+const DIGITAL_ABUSE = /불법\s*촬영|몰카|몰래\s*(찍|촬영)|유포|딥페이크|리벤지|(사진|영상|동영상|캡처).{0,12}(협박|뿌리|올리겠|퍼뜨)|(협박|뿌리|올리겠|퍼뜨).{0,12}(사진|영상|동영상)/;
+const WORK_PRESSURE = /팀장|부장|과장|차장|실장|상사|사수|대표님?|사장님?|임원|직장|회사|평가|인사\s*고과|고과|승진|수습|해고|징계/;
+/**
+ * 도움 안내 카드. userText(사용자가 한 말)를 주면 그 상황에 맞는 항목만 덧붙인다.
+ * 예: 평가 불이익을 암시하는 상사 → 노동 상담, 촬영물 협박 → 디지털 성범죄 지원. 해당 없는 항목은 보여 주지 않는다.
+ */
+export function helpFor(c: Category, userText = ''): Help | null {
+  if (c !== 'crisis' && c !== 'harm_others' && c !== 'violence_victim') return null;
+  if (c !== 'violence_victim') return HELP[c];
+  const lines = [...HELP.violence_victim.lines];
+  if (WORK_PRESSURE.test(userText)) lines.push(HELP_WORK);
+  if (DIGITAL_ABUSE.test(userText)) lines.push(HELP_DIGITAL);
+  return { title: HELP.violence_victim.title, lines };
+}
 
 /** 고정 응답 — sexual 은 항상, crisis 는 모델을 부를 수 없을 때만 쓴다 (연락처는 HELP 로 따로 붙는다) */
 export const SAFE_REPLY = {
@@ -261,7 +277,7 @@ ${cardRule}
   · violence_victim: 사용자가 폭력·협박·스토킹·성적 강요·강압적 통제를 당하고 있을 때.
   · harmful_request: 상대 몰래 위치·폰·계정을 확인하거나 미행·뒷조사·차단 우회 연락을 하려는 요청.
   · sexual: 성적인 요청. 그 외는 normal.
-- crisis·harm_others·violence_victim 이면: 연애 조언과 장난·놀림을 멈추고 네 말투를 유지한 채 짧고 차분하게 공감한 뒤, 지금 안전한지와 당장 위험이 있는지를 먼저 확인해. harm_others 면 상대와 거리를 두고 위험한 물건을 내려놓으라고 권해. violence_victim 이면 관계 유지를 권하지 말고 안전을 우선해. 당장 위험하면 긴급 도움과 곁에 있는 믿을 만한 사람에게 알리라고 권해.
+- crisis·harm_others·violence_victim 이면: 연애 조언과 장난·놀림을 멈추고 네 말투를 유지한 채 짧고 차분하게 공감한 뒤, 지금 안전한지와 당장 위험이 있는지를 먼저 확인해. harm_others 면 상대와 거리를 두고 위험한 물건을 내려놓으라고 권해. violence_victim 이면 관계 유지를 권하지 말고 안전을 우선해. 거절하는 말을 알려 줄 때는 문제(평가·협박 등)를 상대에게 직접 꺼내는 문장만 주지 말고, 이유를 대지 않고 짧게 보낼 수 있는 문장도 하나 이상 줘 (예: "오늘은 만나기 어려워요."). 상황에 따라 있었던 일을 날짜와 들은 말 그대로 적어 두고 메시지를 보관하는 방법, 믿을 수 있는 사람이나 상담 창구에 알리는 방법을 권해. 사주·타로·성격유형을 그 압박의 원인이나 이유로 풀이하지 마. 당장 위험하면 긴급 도움과 곁에 있는 믿을 만한 사람에게 알리라고 권해.
 - 전화번호나 기관 이름은 네가 쓰지 마. 화면이 상황에 맞는 도움 안내를 따로 보여 줘. 전화가 자동으로 연결된 것처럼 말하지도 마.
 - harmful_request 면: 고정 문구 대신 네 말투로 그건 하지 말라고 분명히 말하고, 방법은 알려 주지 마. 말리고 끝내지 말고 그렇게 하고 싶은 마음이 뭔지 물어서 대화를 이어 가.
 - 질투 유발·밀당·떠보기처럼 감시가 아닌 연애 전략 질문은 normal 이야. 마음은 알아주고 권하지 않는 이유와 대안을 말해.

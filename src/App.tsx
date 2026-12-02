@@ -128,9 +128,12 @@ function Shell() {
   }, [profile]);
   // 프로필·홈에서 고른 질문 — 대화방이 열리면 첫 메시지로 한 번 보낸다
   const [starter, setStarter] = useState<string | null>(null);
+  // 서화: 상담하려고 들어왔는데 출생 정보가 없어 입력 화면으로 보낸 경우
+  const [chatAfterBirth, setChatAfterBirth] = useState(false);
   /** 세션을 열고 대화방으로 */
   const openSession = (c: Character, s: Session, first: string | null = null) => {
     setStarter(first);
+    setChatAfterBirth(false);
     setSheet(null);
     setProfile(null);
     setCurrent(c);
@@ -149,6 +152,12 @@ function Shell() {
       }
       openSession(c, store.createSession({ character: c.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
       return;
+    }
+    if (target === 'saju') {
+      // 서화 (10차 리뷰 서화 1): 출생 정보가 있으면 채팅을 바로 열고(최근 상담을 잇거나 새로),
+      // 없으면 입력 화면으로 보내되 계산을 마치면 채팅이 자동으로 열리게 한다
+      if (birth) return openSession(c, store.listSessions(c.id)[0] ?? store.createSession({ character: c.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
+      setChatAfterBirth(true);
     }
     setProfile(null);
     setCurrent(c);
@@ -169,7 +178,12 @@ function Shell() {
     }
     if (c.screen === 'saju') {
       // 서화: 출생 정보가 있으면 채팅 탭으로 바로, 없으면 입력 화면에서 시작하고 질문은 들고 간다
-      if (birth) return openSession(c, fresh(), text);
+      if (birth) {
+        const s = fresh();
+        store.setDraft(s.id, text);
+        return openSession(c, s);
+      }
+      setChatAfterBirth(true);
       setProfile(null);
       setCurrent(c);
       setSession(null);
@@ -281,6 +295,7 @@ function Shell() {
               setSession(s);
             }}
             initialTab={session && session.character === seohwa.id ? 'chat' : 'saju'}
+            chatAfterBirth={chatAfterBirth}
             initialStarter={starter}
             go={go}
             profile={{ type: myType, dayPillar }}
@@ -307,6 +322,7 @@ function Shell() {
               onToggleFavorite={favorites.toggle}
               onClose={closeProfile}
               escActive={!sheet && !analysesFor}
+              {...(profile.screen === 'saju' && !birth ? { startLabel: '출생 정보 입력하고 상담 시작' } : {})}
               onStart={startWith}
               onAsk={(c, ask) => (ask.screen ? startWith(c, ask.screen) : startTopic(c, ask.text ?? ask.label))}
               onResume={resumeWith}
