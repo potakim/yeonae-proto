@@ -1,6 +1,6 @@
 import { Icon } from "../components/Icon";
 import { SHOW_DEV } from "../lib/build-flags";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AI_NOTICE, postApi } from "../lib/ai/client";
 import SaveAnalysisButton from "../components/SaveAnalysisButton";
 import {
@@ -63,7 +63,11 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
   const [agreed, setAgreed] = useState(false);
   const [shots, setShots] = useState<Shot[]>([]);
   const [note, setNote] = useState("");
-  const [result, setResult] = useState<ApiResult | null>(null);
+  // 결과는 그 결과를 만든 입력과 함께 보관한다. 원문·"나"·기간·상황·스크린샷 중 하나라도 바뀌면 화면에서 내리고
+  // 복사·저장도 닫는다. 새 분석이 끝났을 때만 다시 연다 (9차 리뷰 18)
+  const [analyzed, setAnalyzed] = useState<{ key: string; r: ApiResult } | null>(null);
+  const reqSeq = useRef(0);
+  const [pendingKey, setPendingKey] = useState<string | null>(null); // 지금 분석 중인 입력
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -80,6 +84,16 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
     period === "custom" ? { from: range.from, to: range.to } : period;
   const filtered = parsed ? filterByPeriod(parsed.messages, effPeriod) : [];
   const filteredCount = filtered.filter((m) => !m.system).length;
+  const inputKey =
+    mode === "text"
+      ? JSON.stringify(["text", rawText, me, effPeriod, note.trim()])
+      : JSON.stringify(["shot", shots.map((s) => s.data.length), note.trim()]);
+  const result = analyzed && analyzed.key === inputKey ? analyzed.r : null;
+  // 분석 중에 입력을 바꾸면 기다리지 않고 새 입력으로 다시 분석할 수 있다
+  const busy = loading && pendingKey === inputKey;
+  const stale = !!analyzed && !result && !busy;
+  // 신뢰도가 낮으면 점수를 숨기고, 판단이 어렵다는 말과 확인된 행동만 보여 준다 (9차 리뷰 07)
+  const lowConfidence = result?.interest.confidence === "낮음";
 
   const loadText = (text: string) => {
     setError(null);
@@ -118,9 +132,12 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
   };
 
   const analyze = async () => {
+    const key = inputKey;
+    const seq = ++reqSeq.current;
     setLoading(true);
+    setPendingKey(key);
     setError(null);
-    setResult(null);
+    setAnalyzed(null);
     try {
       const body =
         mode === "text" && parsed
@@ -137,7 +154,9 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
               note: note || undefined,
             };
       const r = await postApi<ApiResult>("/api/kakao", body);
-      setResult(r);
+      // 그사이 다른 분석을 시작했으면 늦게 온 이전 응답은 버린다
+      if (seq !== reqSeq.current) return;
+      setAnalyzed({ key, r });
       setTimeout(
         () =>
           document
@@ -146,9 +165,9 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
         50,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (seq === reqSeq.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   };
 
@@ -375,17 +394,22 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
             />
           </div>
           {error && <p className="error">{error}</p>}
+          {stale && (
+            <p className="hint" role="status">
+              입력이 바뀌어서 이전 결과를 닫았어요. 다시 분석해 주세요.
+            </p>
+          )}
           <button
             className="btn-primary"
             disabled={
-              loading ||
+              busy ||
               (mode === "shot"
                 ? !shots.length || total > MAX_TOTAL
                 : !parsed || !me || filteredCount < 3)
             }
             onClick={analyze}
           >
-            {loading
+            {busy
               ? mode === "text"
                 ? "여사친이 읽는 중… (10~20초)"
                 : "여사친이 읽는 중… (30~60초)"
@@ -404,23 +428,42 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
               </p>
             </section>
           )}
-          <section className="card result-hero">
-            <div className="hint">상대의 호감도 (추정)</div>
-            <div className="compat-score">
-              {result.interest.score}
-              <span>점</span>
-            </div>
-            <div className="result-nick">{result.interest.label}</div>
-            <p className="hint">
-              관계 단계: <strong>{result.reading.stage}</strong> · 신뢰도{" "}
-              {result.interest.confidence}
-            </p>
-          </section>
+          {lowConfidence ? (
+            <section className="card result-hero">
+              <div className="result-nick">이 대화만으로는 상대 마음을 판단하기 어려워요</div>
+              <p className="hint">
+                주고받은 메시지 {result.stats.total}개로는 호감도를 점수로 말하기 일러요. 대화에서 확인된 것만 적었어요.
+              </p>
+              {result.interest.factors.length > 0 && (
+                <ul className="observed">
+                  {result.interest.factors.map((f) => (
+                    <li key={f.key}>{f.text}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="hint">
+                관계 단계: <strong>{result.reading.stage}</strong> · 신뢰도 낮음
+              </p>
+            </section>
+          ) : (
+            <section className="card result-hero">
+              <div className="hint">상대의 호감도 (추정)</div>
+              <div className="compat-score">
+                {result.interest.score}
+                <span>점</span>
+              </div>
+              <div className="result-nick">{result.interest.label}</div>
+              <p className="hint">
+                관계 단계: <strong>{result.reading.stage}</strong> · 신뢰도{" "}
+                {result.interest.confidence}
+              </p>
+            </section>
+          )}
 
           <article className="reading">
             <h4 className="reading-headline">{result.reading.headline}</h4>
             <div className="reading-block">
-              <div className="reading-label">호감도 해석</div>
+              <div className="reading-label">{lowConfidence ? "대화에서 보이는 것" : "호감도 해석"}</div>
               <p>{result.reading.interestComment}</p>
             </div>
             <div className="reading-block">
@@ -457,9 +500,9 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
               type="kakao"
               sourceCharacter="yeosachin"
               title="카톡 분석"
-              summary={`호감도 ${result.interest.score}점, 관계 단계 ${result.reading.stage}. ${result.reading.interestComment}`}
+              summary={`${lowConfidence ? "호감도는 판단하기 어려움(대화가 짧음)" : `호감도 ${result.interest.score}점`}, 관계 단계 ${result.reading.stage}. ${result.reading.interestComment}`}
               data={{
-                score: result.interest.score,
+                score: lowConfidence ? null : result.interest.score,
                 stage: result.reading.stage,
                 signals: result.reading.signals,
               }}
@@ -468,7 +511,8 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
               AI가 대화 일부를 바탕으로 추정한 결과예요. {AI_NOTICE}
               <br />
               {result.meta.privacy} · 읽은 메시지{" "}
-              {result.meta.extractedMessages}개
+              {result.meta.extractedMessages}개 (나 {result.stats.me.messages} · 상대{" "}
+              {result.stats.them.messages})
               {SHOW_DEV && ` · ${result.meta.model} · 토큰 ${result.meta.usage.input.toLocaleString()}/${result.meta.usage.output.toLocaleString()}`}
             </p>
           </article>
@@ -523,6 +567,9 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
                 </tr>
               </tbody>
             </table>
+            {/* 신뢰도가 낮을 때는 점수와 가감 근거를 보여 주지 않는다 (위 카드에 확인된 행동만) */}
+            {!lowConfidence && (
+              <>
             <h4>호감도 근거</h4>
             <ul className="reasons">
               {result.interest.factors.map((f) => (
@@ -538,6 +585,8 @@ export default function KakaoPage({ initialMode = "text" }: { initialMode?: "tex
               )}
             </ul>
             <p className="hint">{result.interest.note}</p>
+              </>
+            )}
           </section>
         </div>
       )}

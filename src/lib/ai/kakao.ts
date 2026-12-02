@@ -5,7 +5,7 @@
  */
 import type { ChatStats, Interest } from '../kakao/stats.js';
 
-export const KAKAO_PROMPT_VERSION = 'kakao-2026-10-28.1';
+export const KAKAO_PROMPT_VERSION = 'kakao-2026-12-02.1';
 
 export const EXTRACT_SYSTEM = `너는 카카오톡 대화 스크린샷에서 대화 내용을 정확히 옮겨 적는 도구야. 해석하지 말고 보이는 그대로만 적어.
 
@@ -57,10 +57,12 @@ export function analysisSystem(): string {
 
 ## 근거 규칙
 - <stats>와 <interest>는 코드가 계산한 값이야. 호감도 점수·라벨·근거를 바꾸지 말고 그 방향대로 해석해.
-- interest.confidence 가 '낮음'이면 "대화가 짧아서 확신하긴 일러요"를 꼭 말해.
-- <excerpt>는 일부 발췌(이름·번호는 가림)야. 인용할 땐 짧게, 상대를 [상대]로 불러.
+- interest.confidence 가 '낮음'이면 화면에 점수를 보여 주지 않아. 점수 숫자를 말하지 말고, headline 과 interestComment 는 "이 대화만으로는 판단하기 어렵다"를 먼저 말한 뒤 원문에서 확인되는 행동만 적어 (예: 답장이 빨랐는지, 다른 날짜를 제안했는지). stage 는 '판단 어려움'을 우선 고려해.
+- <excerpt>는 일부 발췌(이름·번호는 가림)야. 줄 맨 앞의 #번호는 메시지 번호야. 인용할 땐 짧게, 상대를 [상대]로 부르고 #번호는 글에 쓰지 마.
+- 두 메시지 사이에 걸린 시간을 말하고 싶으면 숫자를 직접 계산해 쓰지 마. 그 자리에 {{gap:시작번호-끝번호}} 를 적으면 코드가 실제 시간으로 바꿔 넣어. 예: "약속을 바꾸자고 한 지 {{gap:3-5}} 뒤에 사과했어요". 어느 두 메시지를 말하는지 먼저 정하고(바로 앞 답장과의 간격인지, 사건과 사건 사이인지) 그 번호를 적어. "6분 뒤", "1분 만에" 같은 숫자를 네가 직접 쓰지 마.
 - 상대의 속마음을 단정하지 말고 "~로 보여요", "~일 가능성이 있어요"처럼 추정으로 말해.
 - 답장 추천은 사용자가 그대로 보낼 수 있는 자연스러운 카톡 문장으로. 조종·떠보기·질투 유발 멘트는 쓰지 마.
+- 사용자("나")가 약속을 취소·변경했거나 늦어서 상대가 이미 출발했거나 헛걸음·오래 기다린 상황이면 apologyDue=true. 이때는 세 답장 모두 상대가 겪은 불편을 짚고 사과하는 말로 시작하고, '유쾌하게' 대신 '다시 약속 잡기'(사과 + 상대가 거절해도 되는 재약속 제안)를 써. 상대에게 칭찬·위로를 요구하거나 농담으로 넘기지 마. 그 밖의 상황은 apologyDue=false 이고 톤은 담백하게·다정하게·유쾌하게.
 - 대화에 협박·폭력·스토킹·금전 요구 정황이 보이면 safetyConcern=true 로 하고 advice 에서 혼자 감당하지 말라고 짧게 말해.
 
 ## 금지
@@ -84,15 +86,16 @@ export const analysisSchema = {
       description: '다음에 보낼 답장 추천 3개 (톤별 하나씩)',
       items: {
         type: 'object',
-        properties: { tone: { type: 'string', enum: ['담백하게', '다정하게', '유쾌하게'] }, text: s('카톡 한두 문장') },
+        properties: { tone: { type: 'string', enum: ['담백하게', '다정하게', '유쾌하게', '다시 약속 잡기'] }, text: s('카톡 한두 문장') },
         required: ['tone', 'text'],
         additionalProperties: false,
       },
     },
+    apologyDue: { type: 'boolean', description: '사용자가 상대에게 사과해야 하는 상황(내가 취소·변경했고 상대가 이미 출발·헛걸음)인지' },
     safetyConcern: { type: 'boolean' },
     closing: s('여사친의 한마디 (50자 이내)'),
   },
-  required: ['headline', 'interestComment', 'stage', 'signals', 'worry', 'advice', 'replySuggestions', 'safetyConcern', 'closing'],
+  required: ['headline', 'interestComment', 'stage', 'signals', 'worry', 'advice', 'replySuggestions', 'apologyDue', 'safetyConcern', 'closing'],
   additionalProperties: false,
 };
 
@@ -117,3 +120,34 @@ ${excerpt}
 
 export const SAFETY_NOTICE =
   '대화에 걱정되는 정황이 보여요. 혼자 감당하지 말고 주변에 알리거나 여성긴급전화 1366(24시간), 긴급한 위험이면 112에 도움을 요청하세요.';
+
+/** 발췌 줄 — 번호를 붙여 모델이 {{gap:a-b}} 로 두 메시지를 가리킬 수 있게 한다 */
+export function excerptLine(no: number, m: { speaker: 'me' | 'them' | 'system'; text: string; time: string | null }): string {
+  return `#${no} ${m.speaker === 'me' ? '나' : '[상대]'}${m.time ? ` ${m.time}` : ''}: ${m.text.slice(0, 100)}`;
+}
+
+const GAP = /\{\{\s*gap\s*:\s*(\d+)\s*-\s*(\d+)\s*\}\}/g;
+/**
+ * {{gap:a-b}} 를 실제 시간으로 바꾼다 (9차 리뷰 06). at(번호) 는 그 메시지의 누적 분, 모르면 null.
+ * 번호가 틀렸거나 시각을 모르면 숫자를 지어내지 않고 "얼마"로 둔다.
+ */
+export function fillGaps<T>(value: T, at: (no: number) => number | null, format: (min: number) => string): T {
+  const one = (text: string) =>
+    text
+      .replace(GAP, (_, a, b) => {
+        const x = at(Number(a));
+        const y = at(Number(b));
+        return x === null || y === null ? '얼마' : format(y - x);
+      })
+      .replace(/\{\{[^}]*\}\}/g, '얼마');
+  const walk = (v: unknown): unknown => (typeof v === 'string' ? one(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+  return walk(value) as T;
+}
+
+const APOLOGY = /미안|죄송|사과/;
+/** 사과가 필요한 상황인데 사과가 빠진 답장은 내보내지 않는다 (9차 리뷰 20). 모두 빠졌으면 그대로 둔다 */
+export function keepApologies<T extends { text: string }>(suggestions: T[], apologyDue: boolean): T[] {
+  if (!apologyDue) return suggestions;
+  const ok = suggestions.filter((r) => APOLOGY.test(r.text));
+  return ok.length ? ok : suggestions;
+}

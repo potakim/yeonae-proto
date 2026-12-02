@@ -10,7 +10,7 @@ export interface ChatMessage {
   time: string | null;
 }
 
-export const KAKAO_STATS_VERSION = '2026-10-28.1';
+export const KAKAO_STATS_VERSION = '2026-12-02.1';
 
 /* ───────────── 마스킹 ───────────── */
 
@@ -131,6 +131,48 @@ export function computeChatStats(messages: ChatMessage[]) {
 }
 
 export type ChatStats = ReturnType<typeof computeChatStats>;
+
+/* ───────────── 두 메시지 사이에 걸린 시간 (9차 리뷰 06) ───────────── */
+
+/**
+ * 메시지마다 대화 시작부터의 누적 분을 붙인다. 시각이 없으면 null.
+ * 날짜 구분선("11월 1일", "2026년 11월 1일 …")을 만나면 그 날짜만큼, 구분선 없이 시각이 거꾸로 가면 하루를 넘긴 것으로 본다.
+ * 23:59 → 다음 날 00:01 은 2분이다.
+ */
+export function timeline(messages: ChatMessage[]): (number | null)[] {
+  let day = 0;
+  let lastT: number | null = null;
+  let lastDate: number | null = null;
+  return messages.map((m) => {
+    if (m.speaker === 'system') {
+      const d = /(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/.exec(m.text);
+      if (d) {
+        const abs = Math.round(Date.UTC(Number(d[1] ?? 2000), Number(d[2]) - 1, Number(d[3])) / 86_400_000);
+        if (lastDate !== null && abs > lastDate) {
+          day += abs - lastDate;
+          lastT = null; // 날짜로 이미 넘겼으니 시각이 거꾸로 가도 하루를 더하지 않는다
+        }
+        lastDate = abs;
+      }
+      return null;
+    }
+    const t = toMin(m.time);
+    if (t === null) return null;
+    if (lastT !== null && t < lastT) day += 1;
+    lastT = t;
+    return day * 1440 + t;
+  });
+}
+
+/** 분 → "6분", "1시간 20분", "2일 3시간". 같은 분이면 "1분 이내" */
+export function formatGap(min: number): string {
+  const m = Math.abs(Math.round(min));
+  if (m < 1) return '1분 이내';
+  if (m < 60) return `${m}분`;
+  if (m < 1440) return `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+  const h = Math.floor((m % 1440) / 60);
+  return `${Math.floor(m / 1440)}일${h ? ` ${h}시간` : ''}`;
+}
 
 /* ───────────── 호감도 (상대 → 나) ───────────── */
 

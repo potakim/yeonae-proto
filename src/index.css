@@ -3717,3 +3717,12 @@ input[type='file'] {
   outline: 2px solid var(--brand, #ef3898);
   outline-offset: 1px;
 }
+
+/* 카톡 분석: 신뢰도가 낮을 때 점수 대신 보여 주는 '확인된 행동' (9차 리뷰 07) */
+.observed {
+  margin: 10px 0;
+  padding-left: 18px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.6;
+}

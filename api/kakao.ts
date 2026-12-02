@@ -15,13 +15,18 @@ import {
   analysisSchema,
   analysisSystem,
   analysisUser,
+  excerptLine,
   extractSchema,
+  fillGaps,
+  keepApologies,
   type Extraction,
 } from "../src/lib/ai/kakao.js";
 import {
   computeChatStats,
+  formatGap,
   interestScore,
   maskText,
+  timeline,
   type ChatMessage,
 } from "../src/lib/kakao/stats.js";
 import {
@@ -186,15 +191,14 @@ async function analyze(
     });
   const interest = interestScore(stats);
 
-  // LLM 에는 마지막 30개 메시지만, 한 메시지 100자까지
-  const excerpt = messages
-    .filter((m) => m.speaker !== "system")
-    .slice(-30)
-    .map(
-      (m) =>
-        `${m.speaker === "me" ? "나" : "[상대]"}${m.time ? ` ${m.time}` : ""}: ${m.text.slice(0, 100)}`,
-    )
-    .join("\n");
+  // 집계·시간 계산·발췌는 모두 이 한 목록에서 나온다 (9차 리뷰 05·06). 날짜 줄은 시간 계산에만 쓰고 메시지로 세지 않는다
+  const at = timeline(messages);
+  const spoken = messages
+    .map((m, i) => ({ m, abs: at[i] }))
+    .filter((x) => x.m.speaker !== "system" && x.m.text.trim());
+  // LLM 에는 마지막 30개 메시지만, 한 메시지 100자까지. 번호는 발췌 안에서 1부터
+  const shown = spoken.slice(-30);
+  const excerpt = shown.map((x, i) => excerptLine(i + 1, x.m)).join("\n");
 
   // 3) 해석
   const an = await callJson<
@@ -212,16 +216,32 @@ async function analyze(
   );
   if (an instanceof Response) return an;
 
+  // 두 메시지 사이의 시간은 모델이 번호로 가리키고 코드가 계산해 넣는다 (자정 넘김 포함)
+  const reading = fillGaps(
+    an.data,
+    (no) => shown[no - 1]?.abs ?? null,
+    formatGap,
+  ) as typeof an.data & {
+    replySuggestions?: { tone: string; text: string }[];
+    apologyDue?: boolean;
+  };
+  if (Array.isArray(reading.replySuggestions))
+    reading.replySuggestions = keepApologies(
+      reading.replySuggestions,
+      reading.apologyDue === true,
+    );
+
   return json(200, {
     stats,
     interest,
-    reading: an.data,
+    reading,
     safetyNotice: an.data.safetyConcern ? SAFETY_NOTICE : null,
     meta: {
       model,
       promptVersion: KAKAO_PROMPT_VERSION,
       statsVersion: stats.version,
-      extractedMessages: messages.length,
+      // 화면의 입력 건수·화자별 합계와 같은 수 (날짜 줄 제외)
+      extractedMessages: stats.total,
       source,
       usage: {
         input: prevUsage.input + an.usage.input,
