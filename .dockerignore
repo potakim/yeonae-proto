@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-server
+.git
+*.patch
+.env*
+!.env.example
+docs
+public
+verify

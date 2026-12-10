@@ -3,12 +3,20 @@
  * api/*.ts 함수들이 함께 쓴다. 브라우저 번들에는 들어가지 않는다.
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { CLOVA_STRUCTURED_MODEL, ClovaError, clovaCaller } from './providers/clova.js';
 
 export type Env = Record<string, string | undefined>;
 
+/** 모델 사업자. LLM_PROVIDER=clova 면 HyperCLOVA X, 그 외에는 Claude */
+export type Provider = 'anthropic' | 'clova';
+export const providerOf = (env: Env): Provider => (env.LLM_PROVIDER?.trim().toLowerCase() === 'clova' ? 'clova' : 'anthropic');
+
 /** 리포트 해석(상위 모델) / 대화·추출 보조(경량 모델) */
-export const modelFor = (env: Env, tier: 'report' | 'light') =>
-  tier === 'light' ? env.ANTHROPIC_MODEL_LIGHT || 'claude-haiku-5-5' : env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+export const modelFor = (env: Env, tier: 'report' | 'light') => {
+  // HyperCLOVA X 는 JSON 구조 출력이 HCX-007 에서만 되므로 두 등급 모두 같은 모델을 쓴다
+  if (providerOf(env) === 'clova') return env.CLOVA_MODEL || CLOVA_STRUCTURED_MODEL;
+  return tier === 'light' ? env.ANTHROPIC_MODEL_LIGHT || 'claude-haiku-5-5' : env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+};
 
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -144,11 +152,22 @@ export async function callJson<T = unknown>(
 
 export function resolveCaller(env: Env, injected?: CallModel): CallModel | Response {
   if (injected) return injected;
+  if (providerOf(env) === 'clova') {
+    if (!env.CLOVA_STUDIO_API_KEY) return json(500, { error: 'CLOVA_STUDIO_API_KEY 환경 변수가 설정되지 않았어요.' });
+    return clovaCaller(env.CLOVA_STUDIO_API_KEY, { baseUrl: env.CLOVA_BASE_URL });
+  }
   if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'ANTHROPIC_API_KEY 환경 변수가 설정되지 않았어요.' });
   return claudeCaller(env.ANTHROPIC_API_KEY);
 }
 
 export function friendlyError(e: unknown, model: string): string {
+  if (e instanceof ClovaError) {
+    if (e.code === 'IMAGE_UNSUPPORTED') return e.message;
+    if (e.status === 401 || e.status === 403) return 'API 키가 올바르지 않아요 (CLOVA_STUDIO_API_KEY 확인).';
+    if (e.status === 404) return `모델을 찾을 수 없어요 (${model}).`;
+    if (e.status === 429) return '요청이 많아 잠시 막혔어요. 조금 뒤 다시 시도해 주세요.';
+    return `CLOVA Studio 오류 ${e.status}${e.code ? ` (${e.code})` : ''}`;
+  }
   if (e instanceof Anthropic.AuthenticationError) return 'API 키가 올바르지 않아요 (ANTHROPIC_API_KEY 확인).';
   if (e instanceof Anthropic.NotFoundError) return `모델을 찾을 수 없어요 (${model}).`;
   if (e instanceof Anthropic.RateLimitError) return '요청이 많아 잠시 막혔어요. 조금 뒤 다시 시도해 주세요.';
