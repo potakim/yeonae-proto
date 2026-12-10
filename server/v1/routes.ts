@@ -1,0 +1,383 @@
+/**
+ * /v1 — 대화를 서버에 저장하는 API (2단계).
+ * 브라우저는 방 ID 와 새 메시지만 보낸다. 서버가 이력을 읽어 기존 채팅 로직(api/chat.ts)을 부르고,
+ * 사용자 메시지와 답을 한 트랜잭션으로 저장한다. 같은 requestId 는 한 번만 처리한다.
+ *
+ * 인증: Authorization: Bearer <이용자 토큰>. 토큰은 POST /v1/actors 에서 한 번만 돌려준다.
+ * 기록: 본문·메모·제목은 암호화해 저장하고, 로그에는 남기지 않는다.
+ */
+import { and, asc, desc, eq, gt, ne, sql } from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
+import { handleChat } from '../../api/chat.js';
+import { CARDS, MAX_CHARS, MAX_TURNS, sanitizeMemo, type ChatMemo } from '../../src/lib/ai/chat.js';
+import { isPersonaId } from '../../src/lib/ai/personas.js';
+import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
+import type { Db } from '../db/client.js';
+import { actors, messages, requests, rooms } from '../db/schema.js';
+import { rateLimited, type Env, type HandlerDeps } from '../llm.js';
+import { isV2Id } from '../persona-v2/types.js';
+
+export interface V1Options {
+  db: Db;
+  keyring: Keyring;
+  env: Env;
+  deps?: HandlerDeps;
+  now?: () => Date;
+}
+
+type Vars = { Variables: { actorId: string } };
+type Ctx = Context<Vars>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+
+const KINDS = ['chat', 'practice', 'feature'] as const;
+const ORIGINS = ['new', 'partner', 'continue', 'handoff'] as const;
+const MAX_TITLE = 60;
+const MAX_DRAFT = 2000;
+const MAX_ROOMS = 300;
+/** 이 시간이 지나도 끝나지 않은 요청은 실패한 것으로 보고 다시 받는다 (모델 호출 제한 시간보다 길게) */
+export const STALE_MS = 3 * 60_000;
+
+const aad = {
+  title: (roomId: string) => `rooms.title|${roomId}`,
+  topic: (roomId: string) => `rooms.topic|${roomId}`,
+  memo: (roomId: string) => `rooms.memo|${roomId}`,
+  draft: (roomId: string) => `rooms.draft|${roomId}`,
+  content: (messageId: string) => `messages.content|${messageId}`,
+};
+
+type RoomRow = typeof rooms.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
+
+export function createV1(options: V1Options) {
+  const { db, keyring, env } = options;
+  const now = options.now ?? (() => new Date());
+  const v1 = new Hono<Vars>();
+
+  const fail = (c: Ctx, status: 400 | 401 | 404 | 409 | 413 | 429, error: string, code?: string) => c.json(code ? { error, code } : { error }, status);
+
+  async function readBody(c: Ctx, maxBytes = 8_000): Promise<Record<string, unknown> | Response> {
+    const raw = await c.req.text();
+    if (raw.length > maxBytes) return fail(c, 413, '요청이 너무 커요.');
+    try {
+      const body = raw ? JSON.parse(raw) : {};
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(c, 400, 'JSON 객체가 필요해요.');
+      return body as Record<string, unknown>;
+    } catch {
+      return fail(c, 400, 'JSON 형식이 아니에요.');
+    }
+  }
+
+  const roomDto = (r: RoomRow, withDraft = false) => ({
+    id: r.id,
+    character: r.character,
+    kind: r.kind,
+    title: open(keyring, r.titleEnc, aad.title(r.id)),
+    origin: r.origin,
+    parentId: r.parentId,
+    partnerId: r.partnerId,
+    pinned: r.pinned,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+    ...(withDraft ? { draft: r.draftEnc ? open(keyring, r.draftEnc, aad.draft(r.id)) : '' } : {}),
+  });
+
+  const messageDto = (m: MessageRow) => {
+    const { card, safety, evidence } = m.meta as { card?: string; safety?: unknown; evidence?: unknown };
+    return {
+      id: m.id,
+      seq: m.seq,
+      sender: m.sender,
+      content: open(keyring, m.contentEnc, aad.content(m.id)),
+      ...(card && card !== 'none' ? { card } : {}),
+      ...(safety ? { safety } : {}),
+      ...(evidence ? { evidence } : {}),
+      createdAt: m.createdAt.toISOString(),
+    };
+  };
+
+  const ownRoom = async (actorId: string, id: string | undefined): Promise<RoomRow | undefined> => {
+    if (!isUuid(id)) return undefined;
+    const [room] = await db.select().from(rooms).where(and(eq(rooms.id, id), eq(rooms.actorId, actorId)));
+    return room;
+  };
+
+  const messagesOf = async (requestId: string) =>
+    (await db.select().from(messages).where(eq(messages.requestId, requestId)).orderBy(asc(messages.seq))).map(messageDto);
+
+  /* ───────────── 이용자 ───────────── */
+
+  // 익명 이용자 발급. 토큰 원문은 이 응답에서만 볼 수 있다
+  v1.post('/actors', async (c) => {
+    if (rateLimited(c.req.raw, 'actors', 10)) return fail(c, 429, '잠시 뒤 다시 시도해 주세요.');
+    const { token, hash } = newToken();
+    const id = crypto.randomUUID();
+    const t = now();
+    await db.insert(actors).values({ id, kind: 'anon', tokenHash: hash, createdAt: t, lastSeenAt: t });
+    return c.json({ actorId: id, token }, 201);
+  });
+
+  v1.use('*', async (c, next) => {
+    const header = c.req.header('authorization') ?? '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!looksLikeToken(token)) return fail(c, 401, '이용자 확인이 필요해요.', 'unauthorized');
+    const [actor] = await db.select().from(actors).where(eq(actors.tokenHash, hashToken(token)));
+    if (!actor || actor.mergedInto) return fail(c, 401, '이용자 확인이 필요해요.', 'unauthorized');
+    const t = now();
+    if (t.getTime() - actor.lastSeenAt.getTime() > 3_600_000) await db.update(actors).set({ lastSeenAt: t }).where(eq(actors.id, actor.id));
+    c.set('actorId', actor.id);
+    await next();
+  });
+
+  v1.get('/me', (c) => c.json({ actorId: c.get('actorId'), kind: 'anon' }));
+
+  // 내 데이터 전체 삭제: 방·메시지·요청·상대·출생정보·보관함·설정이 함께 지워진다 (on delete cascade)
+  v1.delete('/me', async (c) => {
+    await db.delete(actors).where(eq(actors.id, c.get('actorId')));
+    return c.body(null, 204);
+  });
+
+  /* ───────────── 대화방 ───────────── */
+
+  v1.get('/rooms', async (c) => {
+    const actorId = c.get('actorId');
+    const character = c.req.query('character');
+    const where = character ? and(eq(rooms.actorId, actorId), eq(rooms.character, character)) : eq(rooms.actorId, actorId);
+    const list = await db.select().from(rooms).where(where).orderBy(desc(rooms.pinned), desc(rooms.updatedAt)).limit(MAX_ROOMS);
+    return c.json({ rooms: list.map((r) => roomDto(r)) });
+  });
+
+  v1.post('/rooms', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c);
+    if (body instanceof Response) return body;
+    if (!isPersonaId(body.character)) return fail(c, 400, 'character 값이 올바르지 않아요.');
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, MAX_TITLE) : '';
+    if (!title) return fail(c, 400, 'title 이 필요해요.');
+    const kind = KINDS.find((k) => k === body.kind) ?? 'chat';
+    const origin = ORIGINS.find((o) => o === body.origin) ?? 'new';
+    // 방 ID 는 브라우저가 정해도 된다 (같은 만들기 요청을 다시 보내도 방이 하나만 생기게)
+    if (body.id !== undefined && !isUuid(body.id)) return fail(c, 400, 'id 는 UUID 여야 해요.');
+    const id = isUuid(body.id) ? body.id : crypto.randomUUID();
+    let parentId: string | null = null;
+    if (body.parentId !== undefined && body.parentId !== null) {
+      const parent = await ownRoom(actorId, body.parentId as string);
+      if (!parent) return fail(c, 400, 'parentId 가 내 대화방이 아니에요.');
+      parentId = parent.id;
+    }
+    const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(rooms).where(eq(rooms.actorId, actorId));
+    if (count >= MAX_ROOMS) return fail(c, 409, '대화방이 너무 많아요. 쓰지 않는 방을 지운 뒤 다시 만들어 주세요.', 'room_limit');
+    const t = now();
+    const created = await db
+      .insert(rooms)
+      .values({ id, actorId, character: body.character, kind, origin, parentId, titleEnc: seal(keyring, title, aad.title(id)), createdAt: t, updatedAt: t })
+      .onConflictDoNothing()
+      .returning();
+    if (created.length) return c.json({ room: roomDto(created[0], true) }, 201);
+    const existing = await ownRoom(actorId, id);
+    if (!existing) return fail(c, 409, '이미 쓰이고 있는 id 예요.', 'id_conflict');
+    return c.json({ room: roomDto(existing, true) }, 200);
+  });
+
+  v1.get('/rooms/:id', async (c) => {
+    const room = await ownRoom(c.get('actorId'), c.req.param('id'));
+    if (!room) return fail(c, 404, '없는 대화방이에요.');
+    const limit = Math.min(Math.max(Number(c.req.query('limit')) || 200, 1), 500);
+    const list = await db.select().from(messages).where(eq(messages.roomId, room.id)).orderBy(desc(messages.seq)).limit(limit);
+    return c.json({ room: roomDto(room, true), messages: list.reverse().map(messageDto) });
+  });
+
+  v1.patch('/rooms/:id', async (c) => {
+    const room = await ownRoom(c.get('actorId'), c.req.param('id'));
+    if (!room) return fail(c, 404, '없는 대화방이에요.');
+    const body = await readBody(c);
+    if (body instanceof Response) return body;
+    const patch: Partial<typeof rooms.$inferInsert> = {};
+    if (body.title !== undefined) {
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, MAX_TITLE) : '';
+      if (!title) return fail(c, 400, 'title 값이 올바르지 않아요.');
+      patch.titleEnc = seal(keyring, title, aad.title(room.id));
+    }
+    if (body.pinned !== undefined) {
+      if (typeof body.pinned !== 'boolean') return fail(c, 400, 'pinned 값이 올바르지 않아요.');
+      patch.pinned = body.pinned;
+    }
+    if (body.draft !== undefined) {
+      if (typeof body.draft !== 'string' || body.draft.length > MAX_DRAFT) return fail(c, 400, 'draft 값이 올바르지 않아요.');
+      patch.draftEnc = body.draft ? seal(keyring, body.draft, aad.draft(room.id)) : null;
+    }
+    if (!Object.keys(patch).length) return fail(c, 400, '바꿀 값이 없어요.');
+    const [updated] = await db.update(rooms).set(patch).where(eq(rooms.id, room.id)).returning();
+    if (!updated) return fail(c, 404, '없는 대화방이에요.');
+    return c.json({ room: roomDto(updated, true) });
+  });
+
+  // 방을 지우면 메시지·초안·메모가 즉시 함께 지워진다 (되돌릴 수 없다)
+  v1.delete('/rooms/:id', async (c) => {
+    const id = c.req.param('id');
+    const deleted = isUuid(id) ? await db.delete(rooms).where(and(eq(rooms.id, id), eq(rooms.actorId, c.get('actorId')))).returning({ id: rooms.id }) : [];
+    if (!deleted.length) return fail(c, 404, '없는 대화방이에요.');
+    return c.body(null, 204);
+  });
+
+  /* ───────────── 메시지 전송과 답변 ───────────── */
+
+  const finish = (id: string, attempt: number, error: string) =>
+    db.update(requests).set({ status: 'failed', error, finishedAt: now() }).where(and(eq(requests.id, id), eq(requests.status, 'accepted'), eq(requests.attempt, attempt)));
+
+  /** 요청 ID 를 선점한다. 처리할 차례면 시도 번호, 이미 끝났으면 저장된 결과, 그 밖에는 오류 응답 */
+  async function claim(c: Ctx, id: string, actorId: string, roomId: string): Promise<number | Response> {
+    const t = now();
+    const inserted = await db.insert(requests).values({ id, actorId, roomId, kind: 'chat', status: 'accepted', createdAt: t }).onConflictDoNothing().returning({ id: requests.id });
+    if (inserted.length) return 1;
+    const [prev] = await db.select().from(requests).where(eq(requests.id, id));
+    if (!prev || prev.actorId !== actorId || prev.roomId !== roomId || prev.kind !== 'chat') return fail(c, 409, '다른 요청에 이미 쓰인 requestId 예요.', 'request_id_conflict');
+    if (prev.status === 'succeeded') {
+      const result = (prev.result ?? {}) as { silent?: boolean };
+      return c.json({ requestId: id, status: 'succeeded', replayed: true, silent: !!result.silent, messages: await messagesOf(id) });
+    }
+    if (prev.status === 'accepted' && t.getTime() - prev.createdAt.getTime() < STALE_MS) return fail(c, 409, '아직 답을 만들고 있어요.', 'processing');
+    // 실패했거나 너무 오래 끝나지 않은 요청: 같은 ID 로 다시 받는다 (동시에 두 번 들어와도 하나만 통과)
+    const retried = await db
+      .update(requests)
+      .set({ status: 'accepted', attempt: prev.attempt + 1, createdAt: t, error: null, finishedAt: null })
+      .where(and(eq(requests.id, id), eq(requests.status, prev.status), eq(requests.attempt, prev.attempt)))
+      .returning({ attempt: requests.attempt });
+    return retried.length ? retried[0].attempt : fail(c, 409, '아직 답을 만들고 있어요.', 'processing');
+  }
+
+  v1.post('/rooms/:id/messages', async (c) => {
+    const actorId = c.get('actorId');
+    const room = await ownRoom(actorId, c.req.param('id'));
+    if (!room) return fail(c, 404, '없는 대화방이에요.');
+    const body = await readBody(c);
+    if (body instanceof Response) return body;
+    const requestId = body.requestId;
+    if (!isUuid(requestId)) return fail(c, 400, 'requestId(UUID)가 필요해요.');
+    const content = typeof body.content === 'string' ? body.content.trim() : '';
+    if (!content) return fail(c, 400, 'content 가 필요해요.');
+    if (content.length > MAX_CHARS) return fail(c, 400, `메시지는 ${MAX_CHARS}자까지 보낼 수 있어요.`, 'too_long');
+    // 이번 단계는 일반 상담 4명만. 서화·타로 등은 전용 처리가 필요해 다음 차례에 연결한다
+    if (!isV2Id(room.character) || room.kind !== 'chat') return fail(c, 400, '이 대화방은 아직 서버 저장 방식으로 보낼 수 없어요.', 'unsupported_room');
+
+    const attempt = await claim(c, requestId, actorId, room.id);
+    if (typeof attempt !== 'number') return attempt;
+
+    try {
+      // 같은 방에서 다른 답을 만들고 있으면 순서가 꼬이므로 받지 않는다
+      const since = new Date(now().getTime() - STALE_MS);
+      const busy = await db
+        .select({ id: requests.id })
+        .from(requests)
+        .where(and(eq(requests.roomId, room.id), eq(requests.status, 'accepted'), ne(requests.id, requestId), gt(requests.createdAt, since)))
+        .limit(1);
+      if (busy.length) {
+        await finish(requestId, attempt, 'room_busy');
+        return fail(c, 409, '앞에 보낸 말의 답을 아직 만들고 있어요.', 'room_busy');
+      }
+
+      const recent = (await db.select().from(messages).where(eq(messages.roomId, room.id)).orderBy(desc(messages.seq)).limit(MAX_TURNS)).reverse();
+      const history = recent
+        .filter((m) => m.sender === 'user' || m.sender === 'character')
+        .map((m) => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: open(keyring, m.contentEnc, aad.content(m.id)) }));
+      const cards = await db
+        .selectDistinct({ card: sql<string | null>`${messages.meta}->>'card'` })
+        .from(messages)
+        .where(and(eq(messages.roomId, room.id), eq(messages.sender, 'character')));
+      const memo = room.memoEnc ? openJson<ChatMemo>(keyring, room.memoEnc, aad.memo(room.id)) : undefined;
+      const first = room.nextSeq === 1;
+      // 성별·나이·말투는 토스 로그인(3단계) 전까지 브라우저가 보낸 값을 쓴다. 저장하지 않는다
+      const ctx = (body.context && typeof body.context === 'object' ? body.context : {}) as Record<string, unknown>;
+      const payload = {
+        hub: ctx.hub,
+        userAge: ctx.userAge,
+        speech: ctx.speech,
+        profile: ctx.profile,
+        character: room.character,
+        messages: [...history, { role: 'user', content }],
+        memo,
+        shownCards: cards.map((r) => r.card).filter((card) => !!card && card !== 'none'),
+        episodes: room.episodes,
+        ...(first ? { topic: body.topic, episodeId: body.episodeId } : {}),
+      };
+      const headers = new Headers({ 'content-type': 'application/json' });
+      for (const name of ['x-access-code', 'x-forwarded-for', 'x-real-ip']) {
+        const value = c.req.header(name);
+        if (value) headers.set(name, value);
+      }
+      const response = await handleChat(new Request('http://internal/api/chat', { method: 'POST', headers, body: JSON.stringify(payload) }), { ...options.deps, env });
+      if (!response.ok) {
+        await finish(requestId, attempt, `chat_${response.status}`);
+        return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+      }
+      const out = (await response.json()) as { reply?: string; silent?: boolean; card?: string; memo?: unknown; safety?: unknown; episodes?: unknown; meta?: { model?: string | null; promptVersion?: string } };
+      const reply = typeof out.reply === 'string' ? out.reply : '';
+      const silent = !!out.silent || !reply;
+      const card = CARDS.find((k) => k === out.card) ?? 'none';
+      const topic = first && typeof body.topic === 'string' && body.topic.length <= 80 ? body.topic.trim() : '';
+
+      const saved = await db.transaction(async (tx) => {
+        const [locked] = await tx.select({ nextSeq: rooms.nextSeq }).from(rooms).where(eq(rooms.id, room.id)).for('update');
+        if (!locked) return null; // 답을 만드는 사이 방이 지워졌다
+        const t = now();
+        const rows: (typeof messages.$inferInsert)[] = [];
+        const userId = crypto.randomUUID();
+        rows.push({ id: userId, roomId: room.id, seq: locked.nextSeq, sender: 'user', contentEnc: seal(keyring, content, aad.content(userId)), meta: {}, requestId, createdAt: t });
+        if (!silent) {
+          const replyId = crypto.randomUUID();
+          const meta = { card, ...(out.safety ? { safety: out.safety } : {}), model: out.meta?.model ?? null, promptVersion: out.meta?.promptVersion ?? null };
+          rows.push({ id: replyId, roomId: room.id, seq: locked.nextSeq + 1, sender: 'character', contentEnc: seal(keyring, reply, aad.content(replyId)), meta, requestId, createdAt: t });
+        }
+        const inserted = await tx.insert(messages).values(rows).returning();
+        await tx
+          .update(rooms)
+          .set({
+            nextSeq: locked.nextSeq + rows.length,
+            updatedAt: t,
+            memoEnc: sealJson(keyring, sanitizeMemo(out.memo ?? memo), aad.memo(room.id)),
+            ...(out.episodes && typeof out.episodes === 'object' ? { episodes: out.episodes } : {}),
+            ...(topic ? { topicEnc: seal(keyring, topic, aad.topic(room.id)) } : {}),
+          })
+          .where(eq(rooms.id, room.id));
+        const done = await tx
+          .update(requests)
+          .set({ status: 'succeeded', finishedAt: t, result: { messageIds: rows.map((r) => r.id), silent } })
+          .where(and(eq(requests.id, requestId), eq(requests.status, 'accepted'), eq(requests.attempt, attempt)))
+          .returning({ id: requests.id });
+        // 너무 오래 걸려 같은 ID 로 다시 받은 시도가 있으면 저장하지 않는다 → 같은 말이 두 번 쌓이지 않는다
+        if (!done.length) throw new Superseded();
+        return inserted.sort((a, b) => a.seq - b.seq);
+      });
+      if (!saved) {
+        await finish(requestId, attempt, 'room_deleted');
+        return fail(c, 404, '없는 대화방이에요.');
+      }
+      return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto) });
+    } catch (error) {
+      if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
+      await finish(requestId, attempt, 'exception').catch(() => {});
+      throw error;
+    }
+  });
+
+  // 연결이 끊겼을 때 처리 결과를 다시 묻는다
+  v1.get('/requests/:id', async (c) => {
+    const id = c.req.param('id');
+    const [request] = isUuid(id) ? await db.select().from(requests).where(and(eq(requests.id, id), eq(requests.actorId, c.get('actorId')))) : [];
+    if (!request) return fail(c, 404, '없는 요청이에요.');
+    const stale = request.status === 'accepted' && now().getTime() - request.createdAt.getTime() >= STALE_MS;
+    const status = stale ? 'failed' : request.status;
+    return c.json({
+      requestId: request.id,
+      status,
+      roomId: request.roomId,
+      ...(status === 'failed' ? { error: stale ? 'timeout' : request.error } : {}),
+      ...(status === 'succeeded' ? { silent: !!(request.result as { silent?: boolean } | null)?.silent, messages: await messagesOf(request.id) } : {}),
+    });
+  });
+
+  return v1;
+}
+
+class Superseded extends Error {}

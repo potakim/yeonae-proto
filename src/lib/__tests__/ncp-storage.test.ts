@@ -1,0 +1,399 @@
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { randomBytes } from 'node:crypto';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../../server/app';
+import { CryptoConfigError, hashToken, keyIdOf, loadKeyring, looksLikeToken, newToken, open, seal, type Keyring } from '../../../server/crypto';
+import type { Db } from '../../../server/db/client';
+import { migrate, type RawSql } from '../../../server/db/migrate';
+import * as schema from '../../../server/db/schema';
+import type { CallModel } from '../../../server/llm';
+import { STALE_MS } from '../../../server/v1/routes';
+
+const key = () => randomBytes(32).toString('base64');
+const ring = (): Keyring => loadKeyring({ DATA_KEYS: `1:${key()}` })!;
+
+describe('저장 전 암호화', () => {
+  it('암호화한 값은 같은 aad 로만 풀린다', () => {
+    const r = ring();
+    const blob = seal(r, '남친이 요즘 연락이 뜸해졌어요', 'messages.content|a');
+    expect(blob.toString('utf8')).not.toContain('남친');
+    expect(open(r, blob, 'messages.content|a')).toBe('남친이 요즘 연락이 뜸해졌어요');
+    expect(() => open(r, blob, 'messages.content|b')).toThrow();
+  });
+
+  it('같은 글도 매번 다른 암호문이 되고, 한 바이트만 바뀌어도 풀리지 않는다', () => {
+    const r = ring();
+    const a = seal(r, '같은 글', 'x');
+    expect(a.equals(seal(r, '같은 글', 'x'))).toBe(false);
+    a[a.length - 1] ^= 1;
+    expect(() => open(r, a, 'x')).toThrow();
+  });
+
+  it('키 교체: 새 키로 쓰고 옛 키로 쓴 값도 읽는다. 옛 키를 빼면 읽지 못한다', () => {
+    const k1 = key();
+    const k2 = key();
+    const old = seal(loadKeyring({ DATA_KEYS: `1:${k1}` })!, '옛 글', 'x');
+    const both = loadKeyring({ DATA_KEYS: `1:${k1},2:${k2}` })!;
+    expect(both.active).toBe(2);
+    expect(open(both, old, 'x')).toBe('옛 글');
+    expect(keyIdOf(seal(both, '새 글', 'x'))).toBe(2);
+    expect(keyIdOf(seal(loadKeyring({ DATA_KEYS: `1:${k1},2:${k2}`, DATA_KEY_ACTIVE: '1' })!, '새 글', 'x'))).toBe(1);
+    expect(() => open(loadKeyring({ DATA_KEYS: `2:${k2}` })!, old, 'x')).toThrow(/1번/);
+  });
+
+  it('키 설정 검증: 없으면 null, 길이·번호가 틀리면 오류(값은 문구에 넣지 않는다)', () => {
+    expect(loadKeyring({})).toBeNull();
+    const short = randomBytes(16).toString('base64');
+    expect(() => loadKeyring({ DATA_KEYS: `1:${short}` })).toThrow(CryptoConfigError);
+    try {
+      loadKeyring({ DATA_KEYS: `1:${short}` });
+    } catch (e) {
+      expect((e as Error).message).not.toContain(short);
+    }
+    expect(() => loadKeyring({ DATA_KEYS: `0:${key()}` })).toThrow(CryptoConfigError);
+    expect(() => loadKeyring({ DATA_KEYS: `1:${key()},1:${key()}` })).toThrow(CryptoConfigError);
+    expect(() => loadKeyring({ DATA_KEYS: `1:${key()}`, DATA_KEY_ACTIVE: '3' })).toThrow(CryptoConfigError);
+  });
+
+  it('이용자 토큰: 형식이 맞고 해시는 32바이트', () => {
+    const { token, hash } = newToken();
+    expect(looksLikeToken(token)).toBe(true);
+    expect(hash.length).toBe(32);
+    expect(hash.equals(hashToken(token))).toBe(true);
+    expect(looksLikeToken('ya1_short')).toBe(false);
+  });
+});
+
+/* ───────────── DB + API ───────────── */
+
+// PGlite 를 띄우는 데 시간이 걸려 파일에서 하나만 쓰고, 테스트마다 표를 비운다
+let shared: Promise<{ client: PGlite; raw: RawSql; applied: string[] }> | null = null;
+const database = () =>
+  (shared ??= (async () => {
+    const client = new PGlite();
+    const raw: RawSql = { exec: async (q) => void (await client.exec(q)), rows: async (q) => (await client.query<Record<string, unknown>>(q)).rows };
+    return { client, raw, applied: await migrate(raw) };
+  })());
+let ip = 0;
+beforeAll(async () => void (await database()), 60_000);
+
+async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {}) {
+  const { client, raw, applied } = await database();
+  await client.exec('truncate users, actors cascade');
+  const db = drizzle(client, { schema }) as unknown as Db;
+  const keyring = ring();
+  const clock = { t: new Date('2026-12-11T03:00:00.000Z') };
+  let calls = 0;
+  const model: CallModel =
+    callModel ??
+    (async (args) => {
+      calls += 1;
+      return {
+        text: JSON.stringify({ category: 'normal', focus: '요지', memo: { situation: '연애중', concern: '연락 빈도', partner: '', facts: [`말${calls}`] }, reply: `답 ${calls}: ${String(args.user).slice(0, 10)}`, card: 'none', episode_use: 'none' }),
+        stop: 'end_turn',
+        usage: { input: 1, output: 1 },
+      };
+    });
+  const app = createApp({ env: { ALLOWED_ORIGINS: 'https://web.example', ...extraEnv }, db, keyring, now: () => clock.t, deps: { callModel: model } });
+  const call = async (method: string, path: string, token?: string | null, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await app.request(path, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.${(ip += 1) >> 8}.${ip & 255}.1`, ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status, body: (text ? JSON.parse(text) : null) as Record<string, any> | null };
+  };
+  const actor = async () => (await call('POST', '/v1/actors')).body!.token as string;
+  const room = async (token: string, character = 'hub-f') => (await call('POST', '/v1/rooms', token, { character, title: '새 상담' })).body!.room.id as string;
+  return { app, client, db, keyring, clock, call, actor, room, applied, raw, calls: () => calls };
+}
+
+describe('마이그레이션', () => {
+  it('표 9개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+    const s = await setup();
+    expect(s.applied).toEqual(['0001_init.sql']);
+    const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
+    expect(tables).toEqual(['actors', 'births', 'character_prefs', 'messages', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
+    expect(await migrate(s.raw)).toEqual([]);
+  });
+});
+
+describe('/v1 이용자와 대화방', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    s = await setup();
+  });
+
+  it('토큰은 발급 때만 보이고 DB 에는 해시만 남는다', async () => {
+    const res = await s.call('POST', '/v1/actors');
+    expect(res.status).toBe(201);
+    const token = res.body!.token as string;
+    const rows = (await s.client.query<{ token_hash: Uint8Array }>('select token_hash from actors')).rows;
+    expect(rows).toHaveLength(1);
+    expect(Buffer.from(rows[0].token_hash).equals(hashToken(token))).toBe(true);
+    expect((await s.call('GET', '/v1/me', token)).body).toEqual({ actorId: res.body!.actorId, kind: 'anon' });
+  });
+
+  it('토큰이 없거나 틀리면 401', async () => {
+    expect((await s.call('GET', '/v1/rooms')).status).toBe(401);
+    expect((await s.call('GET', '/v1/rooms', 'ya1_' + 'a'.repeat(43))).status).toBe(401);
+    expect((await s.call('GET', '/v1/rooms', 'nonsense')).status).toBe(401);
+  });
+
+  it('방 만들기·목록·수정. 제목과 초안은 DB 에 평문으로 남지 않는다', async () => {
+    const token = await s.actor();
+    const made = await s.call('POST', '/v1/rooms', token, { character: 'soeun', title: '전남친 연락 고민' });
+    expect(made.status).toBe(201);
+    const id = made.body!.room.id as string;
+    expect((await s.call('PATCH', `/v1/rooms/${id}`, token, { pinned: true, draft: '쓰다 만 말' })).body!.room).toMatchObject({ pinned: true, draft: '쓰다 만 말' });
+    const list = await s.call('GET', '/v1/rooms?character=soeun', token);
+    expect(list.body!.rooms).toHaveLength(1);
+    expect(list.body!.rooms[0]).toMatchObject({ id, title: '전남친 연락 고민', pinned: true });
+    expect(list.body!.rooms[0].draft).toBeUndefined();
+    expect((await s.call('GET', '/v1/rooms?character=hub-m', token)).body!.rooms).toHaveLength(0);
+    const dump = JSON.stringify((await s.client.query('select encode(title_enc, \'escape\') t, encode(draft_enc, \'escape\') d from rooms')).rows);
+    expect(dump).not.toContain('전남친');
+    expect(dump).not.toContain('쓰다');
+    expect((await s.call('PATCH', `/v1/rooms/${id}`, token, { draft: '' })).body!.room.draft).toBe('');
+  });
+
+  it('같은 id 로 방 만들기를 다시 보내면 방은 하나다. 남의 id 는 쓸 수 없다', async () => {
+    const token = await s.actor();
+    const id = crypto.randomUUID();
+    expect((await s.call('POST', '/v1/rooms', token, { id, character: 'hub-m', title: '새 상담' })).status).toBe(201);
+    expect((await s.call('POST', '/v1/rooms', token, { id, character: 'hub-m', title: '새 상담' })).status).toBe(200);
+    expect((await s.call('GET', '/v1/rooms', token)).body!.rooms).toHaveLength(1);
+    expect((await s.call('POST', '/v1/rooms', await s.actor(), { id, character: 'hub-m', title: '새 상담' })).status).toBe(409);
+  });
+
+  it('입력 검증', async () => {
+    const token = await s.actor();
+    expect((await s.call('POST', '/v1/rooms', token, { character: '없는캐릭터', title: 'x' })).status).toBe(400);
+    expect((await s.call('POST', '/v1/rooms', token, { character: 'hub-m', title: '  ' })).status).toBe(400);
+    expect((await s.call('POST', '/v1/rooms', token, { character: 'hub-m', title: 'x', id: 'abc' })).status).toBe(400);
+    expect((await s.call('POST', '/v1/rooms', token, { character: 'hub-m', title: 'x', parentId: crypto.randomUUID() })).status).toBe(400);
+    expect((await s.call('GET', '/v1/rooms/not-a-uuid', token)).status).toBe(404);
+  });
+
+  it('남의 방은 보이지 않고 고치거나 지울 수도 없다', async () => {
+    const mine = await s.actor();
+    const other = await s.actor();
+    const id = await s.room(mine);
+    await s.call('POST', `/v1/rooms/${id}/messages`, mine, { requestId: crypto.randomUUID(), content: '안녕' });
+    expect((await s.call('GET', `/v1/rooms/${id}`, other)).status).toBe(404);
+    expect((await s.call('PATCH', `/v1/rooms/${id}`, other, { pinned: true })).status).toBe(404);
+    expect((await s.call('DELETE', `/v1/rooms/${id}`, other)).status).toBe(404);
+    expect((await s.call('POST', `/v1/rooms/${id}/messages`, other, { requestId: crypto.randomUUID(), content: '끼어들기' })).status).toBe(404);
+    expect((await s.call('GET', `/v1/rooms/${id}`, mine)).body!.messages).toHaveLength(2);
+  });
+});
+
+describe('/v1 메시지 전송', () => {
+  it('사용자 말과 답을 함께 저장하고, 다음 턴에 이력·메모를 서버가 채워 넣는다', async () => {
+    const seen: { history: number; system: string }[] = [];
+    let n = 0;
+    const s = await setup(async (args) => {
+      n += 1;
+      seen.push({ history: (args.history ?? []).length, system: String(args.system) });
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '연애중', concern: '연락 빈도', partner: '', facts: ['사귄 지 100일'] }, reply: `답${n}`, card: 'none', episode_use: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+    const token = await s.actor();
+    const id = await s.room(token);
+    const first = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '남친이 요즘 연락이 뜸해요', context: { hub: '언니' } });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ status: 'succeeded', replayed: false, silent: false });
+    expect(first.body!.messages.map((m: any) => [m.seq, m.sender, m.content])).toEqual([
+      [1, 'user', '남친이 요즘 연락이 뜸해요'],
+      [2, 'character', '답1'],
+    ]);
+    const second = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '어떻게 말을 꺼낼까요' });
+    expect(second.body!.messages.map((m: any) => m.seq)).toEqual([3, 4]);
+    expect(seen.map((x) => x.history)).toEqual([0, 2]);
+    expect(seen[0].system).not.toContain('사귄 지 100일');
+    expect(seen[1].system).toContain('사귄 지 100일');
+    const got = await s.call('GET', `/v1/rooms/${id}`, token);
+    expect(got.body!.messages.map((m: any) => m.content)).toEqual(['남친이 요즘 연락이 뜸해요', '답1', '어떻게 말을 꺼낼까요', '답2']);
+    // 응답에 메모·모델 내부값을 싣지 않는다
+    expect(JSON.stringify(first.body)).not.toContain('사귄 지');
+  });
+
+  it('DB 에는 본문·메모가 평문으로 남지 않는다', async () => {
+    const s = await setup();
+    const token = await s.actor();
+    const id = await s.room(token);
+    await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '비밀스러운고민' });
+    const dump = JSON.stringify([
+      (await s.client.query("select encode(content_enc, 'escape') c, meta::text m from messages")).rows,
+      (await s.client.query("select encode(memo_enc, 'escape') c, episodes::text e from rooms")).rows,
+      (await s.client.query('select result::text r, error from requests')).rows,
+    ]);
+    expect(dump).not.toContain('비밀스러운고민');
+    expect(dump).not.toContain('연락 빈도');
+    expect(dump).not.toContain('요지');
+  });
+
+  it('같은 requestId 를 다시 보내면 모델을 다시 부르지 않고 저장된 답을 돌려준다', async () => {
+    const s = await setup();
+    const token = await s.actor();
+    const id = await s.room(token);
+    const requestId = crypto.randomUUID();
+    const a = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '한 번만' });
+    const b = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '한 번만' });
+    expect(s.calls()).toBe(1);
+    expect(b.body).toMatchObject({ status: 'succeeded', replayed: true });
+    expect(b.body!.messages).toEqual(a.body!.messages);
+    expect((await s.call('GET', `/v1/rooms/${id}`, token)).body!.messages).toHaveLength(2);
+    const asked = await s.call('GET', `/v1/requests/${requestId}`, token);
+    expect(asked.body).toMatchObject({ status: 'succeeded', roomId: id });
+    expect(asked.body!.messages).toEqual(a.body!.messages);
+    expect((await s.call('GET', `/v1/requests/${requestId}`, await s.actor())).status).toBe(404);
+  });
+
+  it('같은 requestId 가 동시에 두 번 들어와도 한 번만 저장된다', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let n = 0;
+    const s = await setup(async () => {
+      n += 1;
+      await gate;
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: {}, reply: '답', card: 'none', episode_use: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+    const token = await s.actor();
+    const id = await s.room(token);
+    const requestId = crypto.randomUUID();
+    const p1 = s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '동시에' });
+    await new Promise((r) => setTimeout(r, 50));
+    const second = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '동시에' });
+    expect(second.status).toBe(409);
+    expect(second.body!.code).toBe('processing');
+    // 같은 방의 다른 요청도 답이 끝날 때까지 받지 않는다
+    const other = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '끼어들기' });
+    expect(other.body!.code).toBe('room_busy');
+    expect((await s.call('GET', `/v1/requests/${requestId}`, token)).body!.status).toBe('accepted');
+    release();
+    expect((await p1).status).toBe(200);
+    expect(n).toBe(1);
+    expect((await s.call('GET', `/v1/rooms/${id}`, token)).body!.messages).toHaveLength(2);
+  });
+
+  it('모델 호출이 실패하면 아무것도 저장하지 않고, 같은 requestId 로 다시 보낼 수 있다', async () => {
+    let n = 0;
+    const s = await setup(async () => {
+      n += 1;
+      if (n === 1) throw new Error('모델 장애');
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: {}, reply: '이번엔 답', card: 'none', episode_use: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+    const token = await s.actor();
+    const id = await s.room(token);
+    const requestId = crypto.randomUUID();
+    const failed = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '다시 보낼 말' });
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect((await s.call('GET', `/v1/rooms/${id}`, token)).body!.messages).toHaveLength(0);
+    expect((await s.call('GET', `/v1/requests/${requestId}`, token)).body!.status).toBe('failed');
+    const retry = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '다시 보낼 말' });
+    expect(retry.status).toBe(200);
+    expect(retry.body!.messages.map((m: any) => m.content)).toEqual(['다시 보낼 말', '이번엔 답']);
+  });
+
+  it('너무 오래 걸린 앞 시도는, 같은 ID 로 다시 받은 뒤에는 저장하지 못한다', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let n = 0;
+    const s = await setup(async () => {
+      n += 1;
+      if (n === 1) await gate;
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: {}, reply: `답${n}`, card: 'none', episode_use: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+    const token = await s.actor();
+    const id = await s.room(token);
+    const requestId = crypto.randomUUID();
+    const slow = s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '느린 요청' });
+    await new Promise((r) => setTimeout(r, 50));
+    s.clock.t = new Date(s.clock.t.getTime() + STALE_MS + 1000);
+    expect((await s.call('GET', `/v1/requests/${requestId}`, token)).body).toMatchObject({ status: 'failed', error: 'timeout' });
+    const retry = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '느린 요청' });
+    expect(retry.status).toBe(200);
+    release();
+    expect((await slow).body!.code).toBe('superseded');
+    expect((await s.call('GET', `/v1/rooms/${id}`, token)).body!.messages.map((m: any) => m.content)).toEqual(['느린 요청', '답2']);
+  });
+
+  it('"답장하지 마"는 모델을 부르지 않고 사용자 말만 저장한다', async () => {
+    const s = await setup();
+    const token = await s.actor();
+    const id = await s.room(token);
+    await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '오늘 좀 힘들었어' });
+    const res = await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '답장하지 마' });
+    expect(res.body).toMatchObject({ status: 'succeeded', silent: true });
+    expect(res.body!.messages.map((m: any) => m.sender)).toEqual(['user']);
+    expect(s.calls()).toBe(1);
+  });
+
+  it('입력 검증과 아직 연결하지 않은 방', async () => {
+    const s = await setup();
+    const token = await s.actor();
+    const id = await s.room(token);
+    expect((await s.call('POST', `/v1/rooms/${id}/messages`, token, { content: '요청 ID 없음' })).status).toBe(400);
+    expect((await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '   ' })).status).toBe(400);
+    expect((await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '가'.repeat(501) })).body!.code).toBe('too_long');
+    const seohwa = await s.room(token, 'seohwa');
+    expect((await s.call('POST', `/v1/rooms/${seohwa}/messages`, token, { requestId: crypto.randomUUID(), content: '사주 봐줘' })).body!.code).toBe('unsupported_room');
+    // 다른 방에서 쓴 requestId 는 다시 쓸 수 없다
+    const requestId = crypto.randomUUID();
+    await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId, content: '첫 방' });
+    const other = await s.room(token, 'hub-m');
+    expect((await s.call('POST', `/v1/rooms/${other}/messages`, token, { requestId, content: '둘째 방' })).body!.code).toBe('request_id_conflict');
+    expect(s.calls()).toBe(1);
+  });
+});
+
+describe('/v1 삭제', () => {
+  it('방을 지우면 메시지가 DB 에서 사라진다', async () => {
+    const s = await setup();
+    const token = await s.actor();
+    const id = await s.room(token);
+    await s.call('POST', `/v1/rooms/${id}/messages`, token, { requestId: crypto.randomUUID(), content: '지울 말' });
+    expect((await s.call('DELETE', `/v1/rooms/${id}`, token)).status).toBe(204);
+    expect((await s.client.query('select 1 from messages')).rows).toHaveLength(0);
+    expect((await s.client.query('select 1 from rooms')).rows).toHaveLength(0);
+    expect((await s.call('GET', `/v1/rooms/${id}`, token)).status).toBe(404);
+  });
+
+  it('내 데이터 전체 삭제: 내 것만 모두 지워지고 토큰도 더는 쓸 수 없다', async () => {
+    const s = await setup();
+    const mine = await s.actor();
+    const other = await s.actor();
+    const id = await s.room(mine);
+    const kept = await s.room(other);
+    await s.call('POST', `/v1/rooms/${id}/messages`, mine, { requestId: crypto.randomUUID(), content: '내 말' });
+    await s.call('POST', `/v1/rooms/${kept}/messages`, other, { requestId: crypto.randomUUID(), content: '남의 말' });
+    expect((await s.call('DELETE', '/v1/me', mine)).status).toBe(204);
+    expect((await s.call('GET', '/v1/me', mine)).status).toBe(401);
+    const count = async (table: string) => Number((await s.client.query<{ n: number }>(`select count(*)::int n from ${table}`)).rows[0].n);
+    expect([await count('actors'), await count('rooms'), await count('messages'), await count('requests')]).toEqual([1, 1, 2, 1]);
+    expect((await s.call('GET', `/v1/rooms/${kept}`, other)).body!.messages).toHaveLength(2);
+  });
+});
+
+describe('/v1 설정', () => {
+  it('DB 나 키가 없으면 503, 접근 코드를 걸면 /v1 도 요구한다', async () => {
+    const off = createApp({ env: {} });
+    const res = await off.request('/v1/actors', { method: 'POST' });
+    expect(res.status).toBe(503);
+    expect(((await (await off.request('/healthz')).json()) as { storage: boolean }).storage).toBe(false);
+    const s = await setup(undefined, { INTERPRET_ACCESS_CODE: 'code-1' });
+    expect((await s.call('POST', '/v1/actors')).status).toBe(401);
+    expect((await s.call('POST', '/v1/actors', null, undefined, { 'x-access-code': 'code-1' })).status).toBe(201);
+  });
+
+  it('허용한 출처만 CORS 응답을 받는다 (Authorization 헤더 포함)', async () => {
+    const s = await setup();
+    const pre = (origin: string) => s.app.request('/v1/rooms', { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization' } });
+    const ok = await pre('https://web.example');
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://web.example');
+    expect(ok.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect((await pre('https://evil.example')).headers.get('access-control-allow-origin')).toBeNull();
+  });
+});

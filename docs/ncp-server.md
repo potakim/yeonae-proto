@@ -45,3 +45,54 @@ docker run --rm -p 8080:8080 --env-file .env.local modu-yeonae-api
 
 DB, 로그인, 턴·크레딧, 결제. `claude/모두의연애_NCP_개발준비_261210.md` 의 2단계부터다.
 캐시와 요청 제한은 서버 메모리에 있으므로 서버를 2대 이상 띄우면 서버마다 따로 센다.
+
+## 대화 저장 (/v1) — 2단계
+
+`DATABASE_URL` 과 `DATA_KEYS` 가 둘 다 있으면 `/v1` 이 켜진다(`/healthz` 의 `storage: true`). 없으면 기존 `/api/*` 만 동작한다.
+
+### 로컬에서 켜기
+
+```bash
+docker compose up -d db                      # 로컬 PostgreSQL (127.0.0.1:5432)
+# .env.local 에 직접 적는다:
+#   DATABASE_URL=postgres://yeonae:local-dev-only@127.0.0.1:5432/yeonae
+#   DATA_KEYS=<아래 명령이 출력한 값>
+node -e "console.log('1:'+require('crypto').randomBytes(32).toString('base64'))"
+npm run build:server
+node --env-file=.env.local dist-server/migrate-cli.mjs   # 표 만들기 (다시 돌려도 안전)
+node --env-file=.env.local dist-server/main.mjs
+```
+
+### 암호화 키
+
+- 제목·본문·메모·초안은 DB 에 넣기 전에 AES-256-GCM 으로 암호화한다(`server/crypto.ts`). DB 만 열어서는 읽을 수 없다.
+- 키는 환경변수로만 받는다. 운영 값은 네이버클라우드 Secret Manager 에 두고, 저장소·문서·채팅에 적지 않는다.
+- **키를 잃으면 저장된 대화를 읽을 수 없다.** 운영 키는 Secret Manager 에 버전을 남겨 보관한다.
+- 키 교체: `DATA_KEYS="1:옛키,2:새키"` 로 새 번호를 추가하면 새 글은 2번으로 쓰고 옛 글은 1번으로 읽는다. 옛 번호는 그 키로 쓴 글이 남아 있는 동안 빼지 않는다.
+
+### API
+
+모든 요청에 `Authorization: Bearer <토큰>` (`POST /v1/actors` 제외). `INTERPRET_ACCESS_CODE` 를 걸어 두었으면 `x-access-code` 도 필요하다.
+
+| 주소 | 내용 |
+|---|---|
+| `POST /v1/actors` | 익명 이용자 발급 → `{ actorId, token }`. 토큰은 이때만 볼 수 있고 서버에는 해시만 남는다 |
+| `GET /v1/me` · `DELETE /v1/me` | 확인 · 내 데이터 전체 삭제 |
+| `GET /v1/rooms?character=` | 대화방 목록(본문 없음) |
+| `POST /v1/rooms` | `{ character, title, id?, kind?, origin?, parentId? }`. `id` 를 브라우저가 정해 보내면 같은 요청을 다시 보내도 방이 하나다 |
+| `GET /v1/rooms/:id` | 방(초안 포함)과 메시지 |
+| `PATCH /v1/rooms/:id` | `{ title?, pinned?, draft? }` |
+| `DELETE /v1/rooms/:id` | 방과 메시지 즉시 삭제 |
+| `POST /v1/rooms/:id/messages` | `{ requestId, content, topic?, episodeId?, context?: { hub, userAge, speech, profile } }` → `{ status, replayed, silent, messages }` |
+| `GET /v1/requests/:id` | 연결이 끊겼을 때 처리 결과 조회 |
+
+메시지 전송의 오류 코드: `processing`(같은 요청을 처리 중), `room_busy`(같은 방의 앞 요청을 처리 중), `superseded`(너무 오래 걸려 다시 받은 요청이 있음), `request_id_conflict`, `too_long`, `unsupported_room`(지금은 기훈·고은·성현·소영 상담방만).
+
+- 같은 `requestId` 를 다시 보내면 모델을 다시 부르지 않고 저장된 답을 돌려준다.
+- 모델 호출이 실패하면 사용자 메시지도 저장하지 않는다. 같은 `requestId` 로 다시 보낼 수 있다.
+- `context`(성별·나이·말투)는 토스 로그인(3단계) 전까지만 브라우저가 보낸다. 서버에 저장하지 않는다.
+
+### 배포 때
+
+1. 이미지 빌드 → `node migrate-cli.mjs` 를 먼저 한 번 실행 → 서버 교체.
+2. 마이그레이션 파일은 `infra/migrations/NNNN_이름.sql` 로 추가한다. 이미 적용한 파일은 고치지 않는다.

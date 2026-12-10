@@ -118,7 +118,7 @@ describe('API 서버', () => {
   it('상태 확인 주소가 응답하고 요청 ID 를 돌려준다', async () => {
     const res = await app.request('/healthz');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, provider: 'anthropic' });
+    expect(await res.json()).toEqual({ ok: true, provider: 'anthropic', storage: false });
     expect(res.headers.get('x-request-id')).toBeTruthy();
   });
 

@@ -14,8 +14,9 @@ RUN npm run build:server
 FROM node:22-slim
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
-# 번들 한 파일만 싣는다 (의존성은 번들에 들어 있다)
-COPY --from=build /app/dist-server/main.mjs ./main.mjs
+# 번들만 싣는다 (의존성은 번들에 들어 있다). 마이그레이션: docker run --rm --env-file ... <이미지> node migrate-cli.mjs
+COPY --from=build /app/dist-server/main.mjs /app/dist-server/migrate-cli.mjs ./
+COPY infra/migrations ./infra/migrations
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

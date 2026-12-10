@@ -1,0 +1,17 @@
+# 로컬 개발용 PostgreSQL. 운영은 네이버클라우드 Cloud DB for PostgreSQL 을 쓴다.
+#   docker compose up -d db
+#   .env.local: DATABASE_URL=postgres://yeonae:local-dev-only@127.0.0.1:5432/yeonae
+# 비밀번호는 이 PC 안에서만 쓰는 개발용 값이다 (포트를 127.0.0.1 에만 연다). 운영에 쓰지 않는다.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: yeonae
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: yeonae
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - yeonae-db:/var/lib/postgresql/data
+volumes:
+  yeonae-db:

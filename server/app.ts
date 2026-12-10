@@ -10,7 +10,10 @@ import { handleFortune } from '../api/fortune.js';
 import { handleKakao } from '../api/kakao.js';
 import { handlePersonality } from '../api/personality.js';
 import { handleTarot } from '../api/tarot.js';
+import type { Keyring } from './crypto.js';
+import type { Db } from './db/client.js';
 import { providerOf, type Env, type HandlerDeps } from './llm.js';
+import { createV1 } from './v1/routes.js';
 
 type Handler = (request: Request, deps?: HandlerDeps) => Promise<Response>;
 
@@ -27,6 +30,10 @@ export interface AppOptions {
   env?: Env;
   /** 테스트에서 핸들러 의존성(모델 호출 등)을 주입 */
   deps?: HandlerDeps;
+  /** 대화를 저장할 DB 와 암호화 키. 둘 다 있어야 /v1 이 켜진다 */
+  db?: Db;
+  keyring?: Keyring | null;
+  now?: () => Date;
   /** 요청 한 건이 끝날 때 불린다. 본문·대화 내용은 넘기지 않는다 */
   onRequest?: (entry: { id: string; method: string; path: string; status: number; ms: number }) => void;
 }
@@ -61,8 +68,28 @@ export function createApp(options: AppOptions = {}) {
     }),
   );
 
+  app.use(
+    '/v1/*',
+    cors({
+      origin: (origin) => (origins.includes(origin) ? origin : null),
+      allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['content-type', 'authorization', 'x-access-code', 'x-request-id'],
+      maxAge: 600,
+    }),
+  );
+
+  const storage = !!(options.db && options.keyring);
   // 로드밸런서 상태 확인용. 비밀값이나 내부 주소는 돌려주지 않는다
-  app.get('/healthz', (c) => c.json({ ok: true, provider: providerOf(env) }));
+  app.get('/healthz', (c) => c.json({ ok: true, provider: providerOf(env), storage }));
+
+  // 공개 주소 비용 보호: 접근 코드를 걸어 두었으면 /v1 도 같은 코드를 요구한다
+  app.use('/v1/*', async (c, next): Promise<Response | void> => {
+    if (c.req.method === 'OPTIONS') return next();
+    if (env.INTERPRET_ACCESS_CODE && c.req.header('x-access-code') !== env.INTERPRET_ACCESS_CODE) return c.json({ error: '접근 코드가 맞지 않아요.' }, 401);
+    if (!storage) return c.json({ error: '대화 저장 기능이 아직 켜지지 않았어요.', code: 'storage_off' }, 503);
+    return next();
+  });
+  if (options.db && options.keyring) app.route('/v1', createV1({ db: options.db, keyring: options.keyring, env, deps: options.deps, now: options.now }));
 
   app.all('/api/:name', async (c): Promise<Response> => {
     const handler = ROUTES[c.req.param('name')];
