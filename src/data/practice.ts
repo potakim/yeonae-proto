@@ -1,0 +1,38 @@
+/**
+ * 박소영·이성현 대화 연습의 고정 문구와 한도 (노션 최종기획안 3.1, 일반 연애상담 07·09, 각 상담사 문서 3.1).
+ * 문구는 노션 원문이다.
+ */
+export const PRACTICE_COUNSELORS = ['soeun', 'seonghyun'] as const;
+export type PracticeCounselor = (typeof PRACTICE_COUNSELORS)[number];
+export const isPracticeCounselor = (v: unknown): v is PracticeCounselor => PRACTICE_COUNSELORS.includes(v as PracticeCounselor);
+
+/** 비로그인 체험: 두 상담사의 모든 연습방을 합쳐 정상 저장된 가상 답변 최대 2회 */
+export const PRACTICE_TRIAL = 2;
+/** 상대 노트 초안: 공백·문장부호 포함 최대 100자 */
+export const MAX_NOTE = 100;
+
+export const PRACTICE = {
+  chip: '새 대화창에서 연습하기',
+  stay: '여기서 계속 이야기하기',
+  /** 비로그인에게 칩 옆에 보이는 안내 */
+  anonNote: '이 대화로 상대 노트 초안을 만들어 서버에 임시 저장해요. 남은 무료 대화 안에서 최대 2턴까지 연습할 수 있어요. 이후에는 로그인과 노트 유료 확정이 필요해요.',
+  /** 기존 연습방이 있을 때 수락 전 안내 */
+  existing: '새 연습방이 만들어져요. 기존 방은 대화 목록에서 이어갈 수 있어요',
+  /** 연습방 안내: 실제 발송·정확한 예측이 아님 */
+  notice: '실제 상대에게 보내지지 않아요. 상대의 반응을 정확히 예측하는 기능이 아니에요.',
+  noteTitle: '상대 노트',
+  /** 체험 한도 안내 */
+  limit: '여기까지 연습한 내용은 저장해 뒀어요. 실제 답장이 오면 이 방에서 이어갈 수 있어요.',
+  login: '로그인하면 연습을 이어갈 수 있어요. 로그인 뒤에는 상대 노트를 확정(2크레딧)한 다음 계속해요.',
+} as const;
+/** 제안 대사 예시 (모델에게 말투와 길이의 본보기로 준다) */
+export const PRACTICE_OFFER_EXAMPLES: Record<PracticeCounselor, string[]> = {
+  soeun: ['먼저 연락하고 싶은데 뭐라고 답장이 올지 걱정되는 거죠? 진짜 보내기 전에 저랑 한 번 연습해 볼래요?', '“잘 지내?”까지는 적었는데, 그다음에 뭐라고 해야 할지 걱정되는 거죠? 제가 상대역 해 볼게요. 보내기 전에 저랑 연습해 볼래요?'],
+  seonghyun: ['답장이 늦어진 이유를 직접 물어보고 싶은 거죠? 제가 상대역을 맡을게요. 어떻게 물어볼지 먼저 연습해 봐요.'],
+};
+/** 제안 시점 */
+export const PRACTICE_WHEN: Record<PracticeCounselor, string> = {
+  soeun: '사용자가 실제로 보낼 첫 연락·사과·약속 제안·답장을 어떻게 이어 갈지 망설일 때. 한 줄만 원하거나 하소연·거절·위험 상황이면 제안하지 않는다.',
+  seonghyun: '사용자가 실제로 보낼 말이나 예상 답장을 고민할 때. 한 줄만 요청하면 문장부터 주고, 경청·거절·위험 상황에서는 제안하지 않는다.',
+};
+export const practiceHeader = (counselorName: string, left: number) => `${counselorName} · AI 가상 대화 · 남은 체험 ${left}턴`;

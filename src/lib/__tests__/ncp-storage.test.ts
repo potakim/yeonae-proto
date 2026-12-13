@@ -113,7 +113,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 13개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -693,6 +693,126 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
     next.requested = true;
     for (let i = 0; i < 5; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
     expect(await state(room)).toMatchObject({ count: 5, shown: false });
+  });
+});
+
+describe('/v1 대화 연습 (노션 최종기획안 3.1, 일반 연애상담 07)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  let offer = false;
+  let noteOut: string | null = '그 사람 / 헤어진 지 한 달 / 먼저 안부 묻기';
+  const seen: { system: string; user: string }[] = [];
+  beforeEach(async () => {
+    offer = false;
+    noteOut = '그 사람 / 헤어진 지 한 달 / 먼저 안부 묻기';
+    seen.length = 0;
+    let n = 0;
+    s = await setup(async (args) => {
+      const system = String(args.system);
+      seen.push({ system, user: String(args.user) });
+      if (system.includes('상대 노트 초안')) {
+        if (noteOut === null) throw new Error('model down');
+        return { text: JSON.stringify({ note: noteOut }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      }
+      if (system.includes("'가상 상대' 역할")) {
+        n += 1;
+        return { text: JSON.stringify({ category: String(args.user).includes('위험') ? 'violence_victim' : 'normal', reply: `가상 답 ${n}` }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      }
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '이별', concern: '먼저 연락할지', partner: '', facts: [] }, reply: '저랑 연습해 볼래요?', card: 'none', episode_use: 'none', worry: 'same_worry', handoff_fit: false, handoff_requested: false, practice_offer: offer }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+  });
+  const say = async (t: string, room: string, content: string) => s.call('POST', `/v1/rooms/${room}/messages`, t, { requestId: crypto.randomUUID(), content });
+  const reply = (r: Awaited<ReturnType<typeof say>>) => r.body!.messages.find((m: any) => m.sender !== 'user');
+  const PID = '33333333-3333-4333-8333-333333333333';
+
+  it('제안: 박소영·이성현의 답에만 칩이 붙고, 누르지 않고 다음 말을 보내면 이 고민에서는 다시 권하지 않는다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'soeun');
+    offer = true;
+    expect(reply(await say(t, room, '헤어진 사람한테 먼저 연락하고 싶은데 뭐라고 보낼지 모르겠어')).practiceOffer).toBe(true);
+    expect((await s.call('GET', `/v1/rooms/${room}`, t)).body!.room.practiceOpen).toBe(true);
+    offer = false;
+    await say(t, room, '음 그냥 얘기만 할래');
+    expect((await s.call('GET', `/v1/rooms/${room}`, t)).body!.room.practiceOpen).toBe(false);
+    expect(seen[seen.length - 1].system).toContain('practice_offer: 대화 연습 제안'); // 방금 요청까지는 허용 상태였다
+    await say(t, room, '그래도 고민돼');
+    expect(seen[seen.length - 1].system).toContain('연습을 다시 권하지 말고 false');
+    // 김고은은 연습을 제안하지 않는다
+    const other = await s.room(t, 'hub-f');
+    offer = true;
+    expect(reply(await say(t, other, '뭐라고 보낼지 모르겠어')).practiceOffer).toBeUndefined();
+    expect((await s.call('POST', `/v1/rooms/${other}/practice`, t, { id: PID })).status).toBe(400);
+  });
+
+  it('수락: 새 연습방을 만들고, 그 상담방에서 내가 한 말만으로 100자 이내 노트 초안을 저장한다. 같은 수락은 한 방이다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'soeun');
+    const elsewhere = await s.room(t, 'hub-f');
+    await say(t, elsewhere, '다른 방의 비밀 이야기');
+    await say(t, room, '헤어진 지 한 달 됐고 먼저 안부를 묻고 싶어');
+    noteOut = 'ㄱ'.repeat(150);
+    const made = await s.call('POST', `/v1/rooms/${room}/practice`, t, { id: PID, title: '12월 11일 연습' });
+    expect(made.status).toBe(201);
+    expect(made.body!.room).toMatchObject({ id: PID, kind: 'practice', character: 'soeun', parentId: room, title: '12월 11일 연습', noteConfirmed: false });
+    expect(made.body!.room.note.length).toBe(100);
+    expect(made.body!.trial).toEqual({ left: 2, total: 2 });
+    const noteCall = seen.find((x) => x.system.includes('상대 노트 초안'))!;
+    expect(noteCall.user).toContain('헤어진 지 한 달 됐고');
+    expect(noteCall.user).not.toContain('다른 방의 비밀');
+    expect(noteCall.user).not.toContain('연습해 볼래요'); // 상담사의 말은 넣지 않는다
+    const calls = seen.length;
+    const again = await s.call('POST', `/v1/rooms/${room}/practice`, t, { id: PID });
+    expect(again.status).toBe(200);
+    expect(seen.length).toBe(calls); // 초안을 다시 만들지 않는다
+    expect((await s.raw.rows("select count(*)::int as n from rooms where kind = 'practice'"))[0].n).toBe(1);
+    // 노트는 암호화해 저장한다
+    expect(String((await s.raw.rows("select encode(note_enc, 'escape') as c from rooms where kind = 'practice'"))[0].c)).not.toContain('ㄱㄱ');
+  });
+
+  it('초안을 만들지 못해도 방은 생기고, 같은 방에서 다시 만든다. 확인 전에는 연습을 보낼 수 없다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'seonghyun');
+    await say(t, room, '답장이 늦는 이유를 물어보고 싶어');
+    noteOut = null;
+    const made = await s.call('POST', `/v1/rooms/${room}/practice`, t, { id: PID });
+    expect(made.body!.room.note).toBeNull();
+    expect((await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'confirm' })).status).toBe(409);
+    expect((await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'retry' })).status).toBe(409);
+    noteOut = '그 사람 / 썸 / 답장이 늦은 이유 묻기';
+    expect((await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'retry' })).body!.room.note).toBe('그 사람 / 썸 / 답장이 늦은 이유 묻기');
+    expect((await say(t, PID, '요즘 바빠?')).body!.code).toBe('note_required');
+    expect((await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'confirm' })).body!.room.noteConfirmed).toBe(true);
+  });
+
+  it('체험: 정상 저장된 가상 답변 2회까지. 세 번째는 만들기 전에 막고, 방을 새로 만들어도 횟수는 이어진다. 안전 안내는 세지 않는다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'soeun');
+    await say(t, room, '먼저 안부를 묻고 싶어');
+    await s.call('POST', `/v1/rooms/${room}/practice`, t, { id: PID });
+    await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'confirm' });
+    const first = await say(t, PID, '잘 지내?');
+    expect(reply(first)).toMatchObject({ sender: 'virtual_partner', content: '가상 답 1' });
+    expect(first.body!.trial.left).toBe(1);
+    expect(seen[seen.length - 1].system).toContain('그 사람 / 헤어진 지 한 달 / 먼저 안부 묻기');
+    const risky = await say(t, PID, '위험한 말');
+    expect(reply(risky).sender).toBe('fixed');
+    expect(reply(risky).content).toContain('연습은 여기서 잠깐 멈출게요');
+    expect(risky.body!.trial.left).toBe(1);
+    expect((await say(t, PID, '그냥 생각나서')).body!.trial.left).toBe(0);
+    const third = await say(t, PID, '시간 돼?');
+    expect(third.status).toBe(403);
+    expect(third.body).toMatchObject({ code: 'login_required' });
+    expect((await s.raw.rows(`select count(*)::int as n from messages where room_id = '${PID}'`))[0].n).toBe(6); // 세 번째 말은 저장하지 않는다
+    // 방을 지우고 다른 상담사로 새로 만들어도 체험은 돌아오지 않는다
+    await s.call('DELETE', `/v1/rooms/${PID}`, t);
+    const room2 = await s.room(t, 'seonghyun');
+    await say(t, room2, '답장이 늦는 이유를 묻고 싶어');
+    const P2 = '44444444-4444-4444-8444-444444444444';
+    expect((await s.call('POST', `/v1/rooms/${room2}/practice`, t, { id: P2 })).body!.trial.left).toBe(0);
+    // 다른 사람의 체험과 섞이지 않는다
+    const u = await s.actor();
+    const r3 = await s.room(u, 'soeun');
+    await say(u, r3, '먼저 연락하고 싶어');
+    expect((await s.call('POST', `/v1/rooms/${r3}/practice`, u, { id: '55555555-5555-4555-8555-555555555555' })).body!.trial.left).toBe(2);
   });
 });
 

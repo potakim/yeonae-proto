@@ -10,6 +10,7 @@
  *    같은 요청 ID 로 보내므로, 서버에서 이미 끝난 요청이면 저장된 답을 그대로 받는다 (두 번 저장되지 않는다).
  *  - 서버를 쓸 수 없는 곳(Vercel 미리보기, 로컬 vite)에서는 전부 예전처럼 이 기기에만 저장한다.
  */
+import { setPracticeTrial } from '../practice-client';
 import { byId } from '../../data/characters';
 import { getAccessCode } from '../ai/client';
 import type { ChatMemo } from '../ai/chat';
@@ -45,6 +46,11 @@ interface RoomDto {
   topic?: string | null;
   memo?: ChatMemo | null;
   episodes?: Session['episodes'];
+  kind?: string;
+  note?: string | null;
+  noteConfirmed?: boolean;
+  handoffOpen?: boolean;
+  practiceOpen?: boolean;
 }
 interface MessageDto {
   sender: string;
@@ -54,6 +60,7 @@ interface MessageDto {
   noReply?: boolean;
   handoff?: string;
   handoffClosed?: string;
+  practiceOffer?: boolean;
   createdAt: string;
 }
 interface SendResult {
@@ -61,6 +68,7 @@ interface SendResult {
   messages: MessageDto[];
   memo: ChatMemo | null;
   episodes?: NonNullable<Session['episodes']>;
+  trial?: { left: number; total: number };
 }
 
 export interface RemoteOptions {
@@ -72,7 +80,16 @@ export interface RemoteOptions {
 const toStored = (m: MessageDto): StoredMsg =>
   m.sender === 'user'
     ? { role: 'user', content: m.content, ...(m.noReply ? { noReply: true } : {}) }
-    : { role: 'assistant', content: m.content, ...(m.card ? { card: m.card } : {}), ...(m.handoff ? { handoff: m.handoff } : {}), ...(m.handoffClosed ? { handoffClosed: m.handoffClosed } : {}) };
+    : {
+        role: 'assistant',
+        content: m.content,
+        ...(m.card ? { card: m.card } : {}),
+        ...(m.safety ? { safety: true } : {}),
+        ...(m.sender === 'virtual_partner' ? { virtual: true } : {}),
+        ...(m.handoff ? { handoff: m.handoff } : {}),
+        ...(m.handoffClosed ? { handoffClosed: m.handoffClosed } : {}),
+        ...(m.practiceOffer ? { practiceOffer: true } : {}),
+      };
 
 export class RemoteSessionStore extends LocalSessionStore {
   /** 서버 저장을 쓸 수 있는가 (/healthz 로 확인) */
@@ -186,7 +203,11 @@ export class RemoteSessionStore extends LocalSessionStore {
         ...(cached?.partnerId ? { partnerId: cached.partnerId } : {}),
         memo: detail.room.memo ?? EMPTY_MEMO,
         // 닫았거나 보낸 제안은 선택지를 다시 보이지 않는다
-        messages: detail.messages.map(toStored).map((m) => (m.handoff && !(detail.room as { handoffOpen?: boolean }).handoffOpen ? { ...m, handoffDone: true } : m)),
+        messages: detail.messages
+          .map(toStored)
+          .map((m) => (m.handoff && !detail.room.handoffOpen ? { ...m, handoffDone: true } : m))
+          .map((m) => (m.practiceOffer && !detail.room.practiceOpen ? { ...m, practiceDone: true } : m)),
+        ...(detail.room.kind === 'practice' ? { kind: 'practice' as const, note: detail.room.note ?? null, noteConfirmed: !!detail.room.noteConfirmed } : {}),
         ...(detail.room.episodes && 'told' in detail.room.episodes ? { episodes: detail.room.episodes } : {}),
         ...(detail.room.topic ? { topic: detail.room.topic } : {}),
         pinned: detail.room.pinned,
@@ -305,6 +326,36 @@ export class RemoteSessionStore extends LocalSessionStore {
     this.saveOutbox(box);
   }
 
+  /**
+   * '새 대화창에서 연습하기': 현재 담당의 새 연습방을 서버에 만들고(무료) 상대 노트 초안을 받는다.
+   * 방 ID 를 먼저 정해 보내므로 같은 수락의 중복 탭·재시도는 한 방이 된다.
+   */
+  async startPractice(parentId: string, title: string): Promise<Session> {
+    const parent = this.getSession(parentId);
+    if (!parent?.remote) throw new Error('이 상담방에서는 연습을 열 수 없어요.');
+    await this.ensureRoom(parentId);
+    const id = crypto.randomUUID();
+    const r = await this.call<{ room: RoomDto; trial: { left: number } }>('POST', `/v1/rooms/${parentId}/practice`, { id, title });
+    setPracticeTrial(r.trial.left);
+    const t = Date.now();
+    const s: Session = { id, character: parent.character, title: r.room.title, origin: 'new', parentId, memo: EMPTY_MEMO, messages: [], createdAt: t, updatedAt: t, remote: true, remoteUpdatedAt: r.room.updatedAt, kind: 'practice', note: r.room.note ?? null, noteConfirmed: !!r.room.noteConfirmed };
+    this.blob.sessions.push(s);
+    this.write(false);
+    return s;
+  }
+  /** 상대 노트: confirm = 초안 확인(체험 시작), retry = 초안 다시 만들기 */
+  async practiceNote(sessionId: string, action: 'confirm' | 'retry'): Promise<Session | undefined> {
+    const r = await this.call<{ room: RoomDto; trial: { left: number } }>('POST', `/v1/rooms/${sessionId}/note`, { action });
+    setPracticeTrial(r.trial.left);
+    const s = this.getSession(sessionId);
+    if (s) {
+      s.note = r.room.note ?? null;
+      s.noteConfirmed = !!r.room.noteConfirmed;
+      this.write(false);
+    }
+    return s;
+  }
+
   remoteReply(sessionId: string, args: RemoteReplyArgs): Promise<RemoteReply> | null {
     const s = this.getSession(sessionId);
     return s?.remote ? this.send(s.id, args) : null;
@@ -337,7 +388,8 @@ export class RemoteSessionStore extends LocalSessionStore {
       s.remoteUpdatedAt = last.createdAt;
       this.write(false);
     }
-    const reply = result.messages.find((m) => m.sender === 'character');
+    const reply = result.messages.find((m) => m.sender !== 'user');
+    if (result.trial) setPracticeTrial(result.trial.left);
     return {
       reply: reply?.content ?? '',
       silent: result.silent,
@@ -346,6 +398,8 @@ export class RemoteSessionStore extends LocalSessionStore {
       safety: reply?.safety ?? null,
       ...(reply?.handoff ? { handoff: reply.handoff } : {}),
       ...(reply?.handoffClosed ? { handoffClosed: reply.handoffClosed } : {}),
+      ...(reply?.practiceOffer ? { practiceOffer: true } : {}),
+      ...(reply?.sender === 'virtual_partner' ? { virtual: true } : {}),
       ...(result.episodes && 'told' in result.episodes ? { episodes: result.episodes } : {}),
     };
   }

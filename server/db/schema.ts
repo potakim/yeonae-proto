@@ -48,6 +48,9 @@ export const rooms = pgTable('rooms', {
   partnerId: uuid('partner_id'),
   topicEnc: bytea('topic_enc'),
   worry: jsonb('worry').notNull().default({}),
+  /** 연습방 전용 상대 노트 (다른 방·공통 기억과 분리) */
+  noteEnc: bytea('note_enc'),
+  noteConfirmedAt: at('note_confirmed_at'),
   memoEnc: bytea('memo_enc'),
   episodes: jsonb('episodes').notNull().default({}),
   draftEnc: bytea('draft_enc'),
@@ -159,4 +162,7 @@ export const actorSettings = pgTable('actor_settings', {
   memorySheetShownAt: at('memory_sheet_shown_at'),
   memoryOn: boolean('memory_on').notNull().default(false),
   memoryChangedAt: at('memory_changed_at'),
+  /** 비로그인 연습 체험: 정상 저장된 가상 답변 수 (방을 지워도 유지) */
+  practiceReplies: integer('practice_replies').notNull().default(0),
+  adviceUsed: integer('advice_used').notNull().default(0),
 });

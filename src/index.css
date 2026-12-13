@@ -4473,3 +4473,41 @@ button.chart-cell {
   color: var(--text);
   font-size: 14px;
 }
+/* ── 대화 연습 */
+.practice-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.practice-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--blue-weak);
+}
+.practice-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.practice-note > span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.practice-note p {
+  margin: 0;
+}
+.practice-limit {
+  margin: 8px 16px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}

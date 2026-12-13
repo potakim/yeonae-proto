@@ -180,6 +180,8 @@ export interface V2Input {
   speechSetting?: boolean;
   /** 같은 고민 4회 제안의 짝 (노션 1.3.1). 있으면 고민 분류와 연결 필요 여부를 함께 보고한다 */
   handoff?: { targetName: string; reason: string; fit: string } | null;
+  /** 대화 연습 제안 (박소영·이성현, 노션 3.1). allowed 가 false 면 이 고민에서는 이미 거절했다 */
+  practice?: { when: string; examples: string[]; allowed: boolean } | null;
 }
 
 function v2Intro(persona: Persona, gender: UserGender | null): string {
@@ -223,7 +225,8 @@ ${JSON.stringify({ character_prompt: v2.characterPrompt, reference_material: { c
 - worry: 사용자의 이번 말이 이 상담방에서 다뤄 온 고민과 같은지. same_worry(같은 대상·같은 상황을 다른 말로 다시 묻거나 세부 사정을 덧붙임) / new_worry(다른 대상이나 다른 상황의 새 고민) / small_talk(인사·감사·'ㅇㅇ' 같은 짧은 반응) / safety(위험 신호). 첫 고민은 same_worry.
 - handoff_fit: ${v2.handoff ? `지금 하던 문답이 한 차례 정리됐고, 사용자가 '${v2.handoff.fit}'에 해당해 ${v2.handoff.targetName}(${v2.handoff.reason})에게 연결하면 도움이 될 때만 true. 그냥 들어 달라고 했거나 문답·정리가 진행 중이면 false.` : '항상 false.'}
 - handoff_requested: ${v2.handoff ? `사용자가 이번 말에서 ${v2.handoff.targetName}이나 그 기능(${v2.handoff.reason})을 직접 요청했을 때만 true.` : '항상 false.'}
-- 연결·추천은 앱이 따로 보여 준다. 네 답에서 다른 캐릭터를 소개하거나 권하지 마.`;
+- 연결·추천은 앱이 따로 보여 준다. 네 답에서 다른 캐릭터를 소개하거나 권하지 마.
+- practice_offer: ${v2.practice ? (v2.practice.allowed ? `대화 연습 제안. 제안 시점: ${v2.practice.when} 그때는 이번 답의 끝에 네가 상대역을 맡아 보내기 전에 연습해 보자고 한두 문장으로 먼저 제안하고 true 로 보고해. 사용자가 연습을 직접 청해도 같아. 본보기: ${JSON.stringify(v2.practice.examples)}. 새 대화창을 여는 버튼은 앱이 붙이니 버튼·화면 이름은 말하지 마. 제안하지 않았으면 false.` : '이 고민에서는 사용자가 연습을 원하지 않았어. 연습을 다시 권하지 말고 false. 사용자가 직접 연습을 청할 때만 제안하고 true.') : '항상 false.'}`;
 }
 
 export function chatSystem(
@@ -353,8 +356,9 @@ export const chatSchemaV2 = {
     worry: { type: 'string', enum: ['same_worry', 'new_worry', 'small_talk', 'safety'], description: '이번 사용자 말이 이 방의 고민과 같은지' },
     handoff_fit: { type: 'boolean', description: '문답이 정리됐고 연결 캐릭터가 도움이 될 맥락인지' },
     handoff_requested: { type: 'boolean', description: '사용자가 연결 캐릭터나 그 기능을 직접 요청했는지' },
+    practice_offer: { type: 'boolean', description: '이번 답에서 대화 연습을 제안했는지' },
   },
-  required: [...chatSchema.required, 'episode_use', 'worry', 'handoff_fit', 'handoff_requested'],
+  required: [...chatSchema.required, 'episode_use', 'worry', 'handoff_fit', 'handoff_requested', 'practice_offer'],
 };
 
 export const MAX_TURNS = 20;

@@ -6,6 +6,8 @@ import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
+import { PRACTICE, PRACTICE_TRIAL, practiceHeader } from '../data/practice';
+import { usePracticeTrial } from '../lib/practice-client';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
@@ -37,6 +39,9 @@ interface Msg {
   handoff?: string;
   handoffDone?: boolean;
   handoffClosed?: string;
+  practiceOffer?: boolean;
+  practiceDone?: boolean;
+  virtual?: boolean;
   /** 서화: 채팅 안에서 본 궁합 결과 */
   compat?: CompatCardData;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
@@ -144,7 +149,7 @@ export default function ChatPage({
   const [retryToken, setRetryToken] = useState<string | null>(null);
   const isTarot = persona.id === 'tarot';
   // 입력창 가이드: 캐릭터별 예시를 돌아가며 보여준다 (피드백 11/11)
-  const placeholder = msgs.filter((m) => m.role === 'user').length === 0 ? `예) ${guidePrompts[0]}` : '고민을 적어 주세요';
+  const placeholder = session.kind === 'practice' ? '그 사람에게 보낼 말을 적어 보세요' : msgs.filter((m) => m.role === 'user').length === 0 ? `예) ${guidePrompts[0]}` : '고민을 적어 주세요';
   // 보내기 전 초안은 상담별로 이 기기에 남긴다. 같은 상담을 다시 열면 입력창에 돌아온다 (9차 리뷰 04)
   const [input, setInputState] = useState(() => store.getDraft(session.id));
   const setInput = (v: string) => {
@@ -301,6 +306,48 @@ export default function ChatPage({
       }),
   });
 
+  // ── 대화 연습 (박소영·이성현, 노션 3.1)
+  const practice = session.kind === 'practice';
+  const trial = usePracticeTrial();
+  const [practiceLimit, setPracticeLimit] = useState(false);
+  const [practiceBusy, setPracticeBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string | null; confirmed: boolean }>({ text: session.note ?? null, confirmed: !!session.noteConfirmed });
+  type PracticeStore = { startPractice?: (parentId: string, title: string) => Promise<Session>; practiceNote?: (id: string, action: 'confirm' | 'retry') => Promise<Session | undefined>; feature?: (m: 'POST', p: string, b?: unknown) => Promise<unknown> | null };
+  const ps = store as PracticeStore;
+  const closePracticeOffer = (i: number) => {
+    const all = msgs.map((m, k) => (k === i ? { ...m, practiceDone: true } : m));
+    setMsgs(all);
+    store.updateSession(session.id, { messages: all });
+  };
+  /** '새 대화창에서 연습하기' — 새 연습방을 무료로 만들고 그 방으로 간다. 누르는 동안 다시 눌러도 한 방만 만든다 */
+  const startPractice = async (i: number) => {
+    if (practiceBusy || !ps.startPractice) return;
+    setPracticeBusy(true);
+    setError(null);
+    try {
+      const made = await ps.startPractice(session.id, dateTitle(Date.now(), store.listSessions(character.id).map((x) => x.title)).replace('상담', '연습'));
+      closePracticeOffer(i);
+      onSwitchSession?.(made);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPracticeBusy(false);
+    }
+  };
+  const noteAction = async (action: 'confirm' | 'retry') => {
+    if (practiceBusy || !ps.practiceNote) return;
+    setPracticeBusy(true);
+    setError(null);
+    try {
+      const s2 = await ps.practiceNote(session.id, action);
+      if (s2) setNote({ text: s2.note ?? null, confirmed: !!s2.noteConfirmed });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPracticeBusy(false);
+    }
+  };
+
   // 특수기능 제안에 답한다 (노션 1.3.1). 턴을 쓰지 않는다
   const [handoffAt, setHandoffAt] = useState<number | null>(null);
   const answerHandoff = (i: number, action: 'decline' | 'accept') => {
@@ -326,7 +373,7 @@ export default function ChatPage({
         return;
       }
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']>; handoff?: string; handoffClosed?: string };
+      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']>; handoff?: string; handoffClosed?: string; practiceOffer?: boolean; virtual?: boolean };
       // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다
       const remote = store.remoteReply?.(session.id, {
         content: next[next.length - 1].content,
@@ -355,8 +402,9 @@ export default function ChatPage({
         return;
       }
       // 선택지를 누르지 않고 보냈으면 앞의 제안은 닫힌다. 새 제안이 붙으면 이 답 아래에 보인다
-      const prior = r.handoffClosed || r.handoff ? next.map((m) => (m.handoff && !m.handoffDone ? { ...m, handoffDone: true } : m)) : next;
-      const all: Msg[] = [...prior, { role: 'assistant', content: r.reply, card: r.card, ...(r.evidence?.length ? { evidence: r.evidence } : {}), ...(r.handoff ? { handoff: r.handoff } : {}), ...(r.handoffClosed ? { handoffClosed: r.handoffClosed } : {}) }];
+      // 연습 제안 칩도 같다: 누르지 않고 다음 말을 보냈으면 닫힌다
+      const prior = next.map((m) => ((r.handoffClosed || r.handoff) && m.handoff && !m.handoffDone ? { ...m, handoffDone: true } : m.practiceOffer && !m.practiceDone ? { ...m, practiceDone: true } : m));
+      const all: Msg[] = [...prior, { role: 'assistant', content: r.reply, card: r.card, ...(r.evidence?.length ? { evidence: r.evidence } : {}), ...(r.handoff ? { handoff: r.handoff } : {}), ...(r.handoffClosed ? { handoffClosed: r.handoffClosed } : {}), ...(r.practiceOffer ? { practiceOffer: true } : {}), ...(r.virtual ? { virtual: true } : {}) }];
       // 연속 말풍선([[톡]])은 하나씩 순서대로 띄운다. 위기 응답은 한 번에 보여 준다
       if (!r.safety && splitTalk(r.reply).length > 1) {
         stagedShown.current = 1;
@@ -369,6 +417,15 @@ export default function ChatPage({
       setMsgs(all);
       persist(all, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
     } catch (e) {
+      // 연습 체험 한도: 만들기 전에 막힌 요청이다. 보낸 말을 입력창으로 되돌리고 대화에는 남기지 않는다 (보류한 말을 자동으로 보내지 않는다)
+      if ((e as { code?: string }).code === 'login_required') {
+        const kept = next.slice(0, -1);
+        setMsgs(kept);
+        store.updateSession(session.id, { messages: kept });
+        setInput(next[next.length - 1].content);
+        setPracticeLimit(true);
+        return;
+      }
       // 보낸 메시지는 이미 저장돼 있다. 입력창으로 되돌리지 않고 '답변 다시 받기'로 이어 간다
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -412,7 +469,7 @@ export default function ChatPage({
           <span>{session.title === '새 상담' ? character.tagline : session.title}</span>
         </div>
         {/* 첫 말을 보내기 전에는 상담사를 다시 고를 수 있다 (노션 최종기획안 4.2) */}
-        {chips.length > 0 && noUserYet && onRepick && (
+        {!practice && chips.length > 0 && noUserYet && onRepick && (
           <button className="btn-text repick" onClick={onRepick}>
             다시 고르기
           </button>
@@ -452,7 +509,33 @@ export default function ChatPage({
       {/* 보관 안내 — 회원·비로그인 같은 문구 (노션 최종기획안의 신규 회원 안내, 2026-12-13 결정). 고정 30일 문구는 쓰지 않는다 */}
       <p className="hint center">대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.</p>
       <div className="chat-list">
-        {greetLines ? greetLines.map((t) => <Bubble key={t} who={who} text={t} />) : <Bubble who={who} text={greet} />}
+        {practice ? (
+          <div className="practice-head">
+            <strong>{practiceHeader(who, trial ?? PRACTICE_TRIAL)}</strong>
+            <p className="hint">{PRACTICE.notice}</p>
+            <div className="practice-note">
+              <span>{PRACTICE.noteTitle}</span>
+              {note.text ? <p>{note.text}</p> : <p className="hint">초안을 만들지 못했어요. 다시 만들어 볼게요.</p>}
+              {!note.confirmed &&
+                (note.text ? (
+                  <>
+                    <p className="hint">이 상담에서 내가 한 말로 만든 초안이에요. 서버에 임시로 저장했어요. 확인하면 연습을 시작해요.</p>
+                    <button className="btn-secondary" disabled={practiceBusy} onClick={() => void noteAction('confirm')}>
+                      이 초안으로 연습 시작
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn-secondary" disabled={practiceBusy} onClick={() => void noteAction('retry')}>
+                    초안 다시 만들기
+                  </button>
+                ))}
+            </div>
+          </div>
+        ) : greetLines ? (
+          greetLines.map((t) => <Bubble key={t} who={who} text={t} />)
+        ) : (
+          <Bubble who={who} text={greet} />
+        )}
         {afterGreeting && noUserYet && afterGreeting}
         {msgs.map((m, i) =>
           m.role === 'user' ? (
@@ -464,8 +547,29 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
+              {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={m.virtual ? '가상 상대' : who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
+              {m.practiceOffer && !m.practiceDone && (
+                <div className="practice-offer">
+                  <div className="chip-row">
+                    <button disabled={practiceBusy} onClick={() => void startPractice(i)}>
+                      {PRACTICE.chip}
+                    </button>
+                    <button
+                      onClick={() => {
+                        closePracticeOffer(i);
+                        void ps.feature?.('POST', `/v1/rooms/${session.id}/practice/decline`)?.catch(() => {});
+                      }}
+                    >
+                      {PRACTICE.stay}
+                    </button>
+                  </div>
+                  <p className="hint">
+                    {PRACTICE.anonNote} 남은 체험 {trial ?? PRACTICE_TRIAL}턴.
+                  </p>
+                  {store.listSessions(character.id).some((x) => x.kind === 'practice') && <p className="hint">{PRACTICE.existing}</p>}
+                </div>
+              )}
               {m.handoff &&
                 !m.handoffDone &&
                 (() => {
@@ -533,7 +637,7 @@ export default function ChatPage({
         <div ref={endRef} />
       </div>
       {error && <p className="error">{error}</p>}
-      {chips.length > 0 && noUserYet && !loading && (
+      {!practice && chips.length > 0 && noUserYet && !loading && (
         <div className="chip-row" aria-label="이런 고민으로 시작해 보세요">
           {chips.map((t) => (
             <button key={t} onClick={() => setInput(t)}>
@@ -551,7 +655,7 @@ export default function ChatPage({
           ))}
         </div>
       )}
-      {chips.length === 0 && !topicChips && noUserYet && !pendingTarot && (
+      {!practice && chips.length === 0 && !topicChips && noUserYet && !pendingTarot && (
         <div className="guide-row">
           <button className="btn-text" onClick={() => setGuide(true)}>
             이런 고민을 얘기해 보세요
@@ -579,6 +683,12 @@ export default function ChatPage({
           </div>
         </div>
       )}
+      {practice && practiceLimit && (
+        <div className="practice-limit">
+          <p>{PRACTICE.limit}</p>
+          <p className="hint">{PRACTICE.login} 토스 로그인은 준비 중이에요.</p>
+        </div>
+      )}
       <div className="chat-input">
         <textarea
           rows={1}
@@ -593,7 +703,7 @@ export default function ChatPage({
             }
           }}
         />
-        <button className="btn-primary" disabled={!input.trim() || loading || !!pendingTarot} onClick={send}>
+        <button className="btn-primary" disabled={!input.trim() || loading || !!pendingTarot || (practice && !note.confirmed)} onClick={send}>
           보내기
         </button>
       </div>

@@ -46,6 +46,7 @@ import { NO_REPLY, nextEpisodeState, sanitizeEpisodeState, selectEpisode } from 
 import { pinFor } from '../server/persona-v2/pins.js';
 import { isV2Id } from '../server/persona-v2/types.js';
 import { WORRY_KINDS, handoffOf, type WorryKind } from '../src/data/handoff.js';
+import { PRACTICE_OFFER_EXAMPLES, PRACTICE_WHEN, isPracticeCounselor } from '../src/data/practice.js';
 
 /** 고민 버튼 문장(topic)이 고쳐 보낸 첫 메시지 안에 그대로 남아 있을 때만 버튼으로 본다. 통째로 다른 말을 썼으면 자유 입력이다 */
 function topicOf(topic: unknown, text: string): string {
@@ -137,7 +138,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
     dayPillar: typeof profile.dayPillar === 'string' && /^[가-힣]{2}$/.test(profile.dayPillar) ? profile.dayPillar : null,
   };
 
-  type Out = { category: Category; focus: string; memo: ChatMemo; reply: string; card: Card; evidence?: unknown; episode_use?: EpisodeUse; worry?: WorryKind; handoff_fit?: boolean; handoff_requested?: boolean };
+  type Out = { category: Category; focus: string; memo: ChatMemo; reply: string; card: Card; evidence?: unknown; episode_use?: EpisodeUse; worry?: WorryKind; handoff_fit?: boolean; handoff_requested?: boolean; practice_offer?: boolean };
   // 같은 고민 4회 제안의 짝 (준비된 짝만). 화면이 보낸 캐릭터 ID 로 찾는다
   const handoff = v2Id && typeof body.character === 'string' && handoffOf(body.character)?.ready ? handoffOf(body.character)! : null;
   const args = {
@@ -161,6 +162,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
             // 고은·기훈은 반말 고정 (기획 답변 2026-11-30). 말투 설정은 성현·소영에게만 적용한다
             speechSetting: persona.ageRelation === 'younger',
             handoff: handoff ? { targetName: handoff.targetName, reason: handoff.reason, fit: handoff.fit } : null,
+            practice: isPracticeCounselor(v2Id) ? { when: PRACTICE_WHEN[v2Id], examples: PRACTICE_OFFER_EXAMPLES[v2Id], allowed: body.practiceAllowed !== false } : null,
           }
         : null,
     ),
@@ -196,7 +198,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   const use: EpisodeUse = picked && EPISODE_USES.includes(r.data.episode_use as EpisodeUse) ? (r.data.episode_use as EpisodeUse) : 'none';
   const nextEp = v2Id && cat === 'normal' ? nextEpisodeState(epState, picked?.episode ?? null, use) : epState;
   // 고민 분류는 서버(방 상태)가 쓴다. 모르는 값이면 같은 고민으로 본다
-  const worry = v2Id ? { worry: { kind: cat !== 'normal' ? ('safety' as const) : (WORRY_KINDS.find((k) => k === r.data.worry) ?? 'same_worry'), fit: !!handoff && r.data.handoff_fit === true, requested: !!handoff && r.data.handoff_requested === true } } : {};
+  const worry = v2Id ? { worry: { kind: cat !== 'normal' ? ('safety' as const) : (WORRY_KINDS.find((k) => k === r.data.worry) ?? 'same_worry'), fit: !!handoff && r.data.handoff_fit === true, requested: !!handoff && r.data.handoff_requested === true, practiceOffer: cat === 'normal' && isPracticeCounselor(v2Id) && r.data.practice_offer === true } } : {};
   const epOut = v2Id ? { episodes: nextEp, ...worry } : {};
   const meta = {
     model,

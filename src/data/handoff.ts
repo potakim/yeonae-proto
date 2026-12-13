@@ -99,6 +99,8 @@ export interface WorryState {
   shown: boolean;
   declined: boolean;
   accepted: boolean;
+  /** 대화 연습 제안: offered = 칩이 열려 있음, declined = 이 고민에서는 원하지 않음 (새 고민이면 지운다) */
+  practice?: 'offered' | 'declined';
 }
 export const EMPTY_WORRY: WorryState = { count: 0, shown: false, declined: false, accepted: false };
 export const HANDOFF_MIN_COUNT = 4;

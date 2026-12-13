@@ -23,6 +23,11 @@ export interface StoredMsg {
   noReply?: boolean;
   /** 화면이 넣은 고정 대사 (모델의 답이 아님) */
   fixed?: boolean;
+  /** 대화 연습 제안이 붙은 답 (박소영·이성현). practiceDone 이면 칩을 닫았다 */
+  practiceOffer?: boolean;
+  practiceDone?: boolean;
+  /** 연습방: 가상 상대의 답 */
+  virtual?: boolean;
   /** 특수기능 제안이 붙은 답 (노션 1.3.1): 대상(seohwa 등). handoffDone 이면 닫았거나 보낸 제안이다 */
   handoff?: string;
   handoffDone?: boolean;
@@ -57,6 +62,10 @@ export interface Session {
   remoteSync?: 'pending';
   /** 이 사본이 반영한 서버 쪽 마지막 변경 시각. 서버 값과 다르면 다시 받아 온다 */
   remoteUpdatedAt?: string;
+  /** 연습방 (박소영·이성현의 대화 연습). note 는 이 방 전용 상대 노트 */
+  kind?: 'practice';
+  note?: string | null;
+  noteConfirmed?: boolean;
 }
 
 /** 서버 저장 방식으로 답을 받을 때 넘기는 값 */
@@ -78,6 +87,9 @@ export interface RemoteReply {
   episodes?: NonNullable<Session['episodes']>;
   handoff?: string;
   handoffClosed?: string;
+  practiceOffer?: boolean;
+  virtual?: boolean;
+  trialLeft?: number;
 }
 
 export interface Partner {
