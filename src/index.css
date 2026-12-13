@@ -3809,3 +3809,9 @@ input[type='file'] {
 .confirm-actions button:disabled {
   opacity: 0.5;
 }
+
+/* 지금 보던 방을 지운 뒤: 대화방 목록이 화면 전체를 덮는다 (뒤의 지워진 방이 보이지 않게) */
+.drawer.full {
+  width: 100%;
+  max-width: none;
+}

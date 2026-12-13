@@ -13,12 +13,15 @@ export default function ChatSidebar({
   current,
   onSwitch,
   onClose,
+  onExit,
 }: {
   c: Character;
   name: string;
   current: Session;
   onSwitch: (s: Session) => void;
   onClose: () => void;
+  /** 지금 보던 방을 지운 뒤 목록을 닫을 때 — 돌아갈 방이 없으므로 상담방 밖으로 나간다 */
+  onExit: () => void;
 }) {
   const store = useSessionStore();
   const [sheet, setSheet] = useState(false);
@@ -27,6 +30,9 @@ export default function ChatSidebar({
   // 이름 수정·삭제는 앱 안의 팝업으로 묻는다 (브라우저 기본 창을 쓰지 않는다 — 토스 웹뷰에서 막힐 수 있다)
   const [renaming, setRenaming] = useState<{ s: Session; title: string } | null>(null);
   const [deleting, setDeleting] = useState<Session | null>(null);
+  // 지금 보던 방을 지웠다 → 이 캐릭터의 대화방 목록에 머문다 (노션 최종기획안 1.9.3). 다른 방으로 자동 이동하지 않는다
+  const [gone, setGone] = useState(false);
+  const close = gone ? onExit : onClose;
   const sessions = store.listSessions(c.id);
   const analyses = store.listAnalyses();
   const partnerAnalyses = current.partnerId ? analyses.filter((a) => a.partnerId === current.partnerId) : [];
@@ -40,20 +46,15 @@ export default function ChatSidebar({
   const remove = (s: Session) => {
     store.deleteSession(s.id);
     setDeleting(null);
-    // 지금 보던 방을 지우면 이 캐릭터의 다른 대화방으로, 남은 방이 없으면 새 상담 시작 창으로
-    if (s.id === current.id) {
-      const next = store.listSessions(c.id)[0];
-      if (next) onSwitch(next);
-      else setSheet(true);
-    }
+    if (s.id === current.id) setGone(true);
   };
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="대화방 목록">
+    <div className="drawer-backdrop" onClick={close}>
+      <aside className={`drawer${gone ? ' full' : ''}`} onClick={(e) => e.stopPropagation()} aria-label="대화방 목록">
         <div className="drawer-head">
           <strong>{name}</strong>
-          <button className="icon-btn" onClick={onClose} aria-label="닫기">
+          <button className="icon-btn" onClick={close} aria-label={gone ? '홈으로' : '닫기'}>
             <Icon name="close" size={18} />
           </button>
         </div>
@@ -63,9 +64,11 @@ export default function ChatSidebar({
           <Icon name="plus" />새 상담
         </button>
 
-        <h4>이전 상담</h4>
+        <h4>나눈 대화방</h4>
+        {gone && <p className="hint">대화방을 삭제했어요.</p>}
+        {sessions.length === 0 && <p className="hint">남은 대화방이 없어요. 새 상담을 시작해 보세요.</p>}
         {sessions.map((s) => (
-          <div key={s.id} className={`drawer-session${s.id === current.id ? ' active' : ''}`}>
+          <div key={s.id} className={`drawer-session${!gone && s.id === current.id ? ' active' : ''}`}>
             <button className="drawer-row" onClick={() => onSwitch(s)} onContextMenu={(e) => (e.preventDefault(), setMenuFor(s.id))}>
               <span className="drawer-title">
                 {s.pinned && <Icon name="pin" size={14} />}
@@ -96,12 +99,14 @@ export default function ChatSidebar({
         )}
         <AnalysisList items={analyses.filter((a) => !partnerAnalyses.includes(a)).slice(0, 8)} compact />
 
-        <h4>
-          <button className="btn-text" onClick={() => setMemoOpen((o) => !o)}>
-            이 상담에서 기억하는 내용 {memoOpen ? '▴' : '▾'}
-          </button>
-        </h4>
-        {memoOpen && (
+        {!gone && (
+          <h4>
+            <button className="btn-text" onClick={() => setMemoOpen((o) => !o)}>
+              이 상담에서 기억하는 내용 {memoOpen ? '▴' : '▾'}
+            </button>
+          </h4>
+        )}
+        {!gone && memoOpen && (
           <div className="memo-box">
             <p>
               <b>상황</b> {current.memo.situation} · <b>고민</b> {current.memo.concern || '없음'}
@@ -115,7 +120,7 @@ export default function ChatSidebar({
             </button>
           </div>
         )}
-        <p className="hint">{current.remote ? '이 대화방은 서버에 암호화해서 저장돼요.' : '이 대화방은 이 기기에만 저장돼요.'}</p>
+        {!gone && <p className="hint">{current.remote ? '이 대화방은 서버에 암호화해서 저장돼요.' : '이 대화방은 이 기기에만 저장돼요.'}</p>}
       </aside>
       {renaming && (
         <div className="confirm-backdrop" onClick={(e) => (e.stopPropagation(), setRenaming(null))}>

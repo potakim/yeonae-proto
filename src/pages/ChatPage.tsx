@@ -431,6 +431,7 @@ export default function ChatPage({
           name={who}
           current={session}
           onClose={() => setSidebar(false)}
+          onExit={() => go('home')}
           onSwitch={(s) => {
             setSidebar(false);
             onSwitchSession(s);
