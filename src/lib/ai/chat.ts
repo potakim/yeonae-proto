@@ -48,8 +48,8 @@ export function strongCrisis(text: string): boolean {
 export type NoteTone = 'casual' | 'polite';
 const NOTE: Record<'crisis' | 'harm_others' | 'violence_victim', Record<NoteTone, string>> = {
   crisis: {
-    polite: '지금 당장 위험하다면 112나 119에 바로 연락해 주세요. 자살예방상담전화 109는 24시간 이야기를 들어 줘요. 곁에 믿을 수 있는 사람이 있다면 지금 알려 주세요.',
-    casual: '지금 당장 위험하면 112나 119에 바로 연락해. 자살예방상담전화 109는 24시간 이야기를 들어 줘. 곁에 믿을 만한 사람이 있으면 지금 알려 줘.',
+    polite: '지금 당장 위험하다면 112나 119에 바로 연락해 주세요. 자살예방상담전화 109는 24시간 이야기를 들어 줘요.',
+    casual: '지금 당장 위험하면 112나 119에 바로 연락해. 자살예방상담전화 109는 24시간 이야기를 들어 줘.',
   },
   harm_others: {
     polite: '위험이 급하면 112에 바로 연락해 주세요. 정신건강위기상담 1577-0199도 24시간 열려 있어요.',

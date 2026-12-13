@@ -1,4 +1,3 @@
-import { Icon } from '../components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
@@ -290,7 +289,9 @@ export default function ChatPage({
           </button>
         )}
         <button className="icon-btn" onClick={() => setSidebar(true)} aria-label="더보기 · 대화방 목록">
-          <Icon name="menu" size={20} />
+          <span className="more-dots" aria-hidden>
+            ⋯
+          </span>
         </button>
       </div>
       {session.origin !== 'new' && msgs.length === 0 && (
@@ -298,7 +299,7 @@ export default function ChatPage({
           {session.origin === 'continue' ? '이전 상담의 요약을 가지고 시작해요.' : session.origin === 'partner' ? `${memo.partner || '그 사람'}에 대한 새 고민이에요.` : '다른 캐릭터에서 넘어온 상담이에요.'}
         </p>
       )}
-      <p className="hint center">{birth ? 'AI가 내 사주 정보를 바탕으로 작성한 풀이예요.' : 'AI가 답하는 대화예요.'}</p>
+      <p className="hint center">{birth ? 'AI가 내 사주 정보를 바탕으로 작성한 풀이예요.' : 'AI가 만든 의견이며 전문 상담을 대신하지 않아요.'}</p>
       {/* 고민을 적기 전에 무엇이 어디에 남는지 알려 준다 (9차 리뷰 02). 실서비스의 보관 기간은 정책이 정해지면 여기에 적는다 */}
       {msgs.length === 0 && (
         <dl className="keep-note">

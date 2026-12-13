@@ -24,20 +24,23 @@ export default function ChatSidebar({
   const [sheet, setSheet] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
+  // 이름 수정·삭제는 앱 안의 팝업으로 묻는다 (브라우저 기본 창을 쓰지 않는다 — 토스 웹뷰에서 막힐 수 있다)
+  const [renaming, setRenaming] = useState<{ s: Session; title: string } | null>(null);
+  const [deleting, setDeleting] = useState<Session | null>(null);
   const sessions = store.listSessions(c.id);
   const analyses = store.listAnalyses();
   const partnerAnalyses = current.partnerId ? analyses.filter((a) => a.partnerId === current.partnerId) : [];
 
-  const rename = (s: Session) => {
-    const t = window.prompt('대화방 이름 수정', s.title);
-    if (t && t.trim()) store.updateSession(s.id, { title: t.trim().slice(0, 30) });
-    setMenuFor(null);
+  const rename = () => {
+    if (!renaming) return;
+    const t = renaming.title.trim();
+    if (t) store.updateSession(renaming.s.id, { title: t.slice(0, 30) });
+    setRenaming(null);
   };
   const remove = (s: Session) => {
-    // 문구는 노션 최종기획안 1.9.3 그대로
-    if (!window.confirm('대화방을 삭제하면 대화기록과 대화 노트가 모두 사라집니다. 정말 삭제하시겠습니까?')) return;
     store.deleteSession(s.id);
-    setMenuFor(null);
+    setDeleting(null);
+    // 지금 보던 방을 지우면 이 캐릭터의 다른 대화방으로, 남은 방이 없으면 새 상담 시작 창으로
     if (s.id === current.id) {
       const next = store.listSessions(c.id)[0];
       if (next) onSwitch(next);
@@ -47,7 +50,7 @@ export default function ChatSidebar({
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="상담 목록">
+      <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="대화방 목록">
         <div className="drawer-head">
           <strong>{name}</strong>
           <button className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -70,14 +73,13 @@ export default function ChatSidebar({
               </span>
               <span className="muted">{formatWhen(s.updatedAt)}</span>
             </button>
-            <button className="icon-btn small" onClick={() => setMenuFor(menuFor === s.id ? null : s.id)} aria-label="메뉴">
+            <button className="icon-btn small" onClick={() => setMenuFor(menuFor === s.id ? null : s.id)} aria-label={`${s.title} 메뉴`}>
               ⋯
             </button>
             {menuFor === s.id && (
               <div className="drawer-menu">
-                <button onClick={() => rename(s)}>이름 변경</button>
-                <button onClick={() => (store.updateSession(s.id, { pinned: !s.pinned }), setMenuFor(null))}>{s.pinned ? '고정 해제' : '고정'}</button>
-                <button className="danger" onClick={() => remove(s)}>
+                <button onClick={() => (setRenaming({ s, title: s.title }), setMenuFor(null))}>이름 수정</button>
+                <button className="danger" onClick={() => (setDeleting(s), setMenuFor(null))}>
                   삭제
                 </button>
               </div>
@@ -113,8 +115,38 @@ export default function ChatSidebar({
             </button>
           </div>
         )}
-        <p className="hint">이 기기에만 저장돼요.</p>
+        <p className="hint">{current.remote ? '이 대화방은 서버에 암호화해서 저장돼요.' : '이 대화방은 이 기기에만 저장돼요.'}</p>
       </aside>
+      {renaming && (
+        <div className="confirm-backdrop" onClick={(e) => (e.stopPropagation(), setRenaming(null))}>
+          <form className="confirm" role="dialog" aria-modal="true" aria-label="대화방 이름 수정" onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(), rename())}>
+            <strong>대화방 이름 수정</strong>
+            <input autoFocus value={renaming.title} maxLength={30} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} aria-label="대화방 이름" />
+            <div className="confirm-actions">
+              <button type="button" onClick={() => setRenaming(null)}>
+                취소
+              </button>
+              <button type="submit" className="primary" disabled={!renaming.title.trim()}>
+                저장
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {deleting && (
+        <div className="confirm-backdrop" onClick={(e) => (e.stopPropagation(), setDeleting(null))}>
+          <div className="confirm" role="alertdialog" aria-modal="true" aria-label="대화방 삭제" onClick={(e) => e.stopPropagation()}>
+            {/* 문구는 노션 최종기획안 1.9.3 그대로 */}
+            <p>대화방을 삭제하면 대화기록과 대화 노트가 모두 사라집니다. 정말 삭제하시겠습니까?</p>
+            <div className="confirm-actions">
+              <button autoFocus onClick={() => setDeleting(null)}>취소</button>
+              <button className="danger" onClick={() => remove(deleting)}>
+                삭제
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {sheet && (
         <SessionSheet
           c={c}
