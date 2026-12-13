@@ -206,7 +206,7 @@ describe('채팅 안전 장치 (노션 2026-11-19 위기 안내 기준)', () => 
       { env: {}, callModel: c.fn },
     );
     const j = await res.json();
-    expect(j.card).toBe('kakao');
+    expect(j.card).toBe('none'); // 일반 상담 4명은 소개 카드를 내지 않는다 (추천은 같은 고민 4회 제안으로만)
     expect(c.calls[0].model).toBe('claude-haiku-5-5');
     expect(c.calls[0].history).toHaveLength(2);
   });
@@ -355,7 +355,7 @@ describe('허브 채팅 일관성', () => {
     await handleChat(req({ hub: '형', character: 'soeun', messages: [{ role: 'user', content: '남친이 연락이 줄었어요' }] }), { env: {}, callModel: c.fn });
     expect(c.calls[0].system).toContain('"character_prompt":{"name":"박소영"');
     expect(c.calls[0].system).toContain('보고 싶으면 먼저 만나자고 하고'); // ver.2 고정 프롬프트
-    expect(c.calls[0].system).toContain('분명히 필요할 때만 card');
+    expect(c.calls[0].system).toContain('card 는 항상 none. 다른 캐릭터나 다른 기능');
     // 타로는 전용 경로(/api/tarot)만 — 공용 채팅으로는 받지 않는다
     const r2 = await handleChat(req({ hub: '형', character: 'tarot', messages: [{ role: 'user', content: '연락할까요?\n[카드: 별 (정방향)]' }] }), { env: {}, callModel: c.fn });
     expect(r2.status).toBe(400);

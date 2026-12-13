@@ -55,6 +55,6 @@ describe('10차 서화 3 — 상대 생일을 모르면 궁합을 안내하지 �
       return ((await res.json()) as { card: string }).card;
     };
     expect(await ask(['우리 잘 맞는지 궁금해요', '상대 생일은 몰라요', '그래도 궁금해요'])).toBe('none');
-    expect(await ask(['우리 잘 맞는지 궁금해요', '상대는 3월생이에요', '궁합이 궁금해요'])).toBe('compat');
+    expect(await ask(['우리 잘 맞는지 궁금해요', '상대는 3월생이에요', '궁합이 궁금해요'])).toBe('none'); // 2026-12-14: 일반 상담은 소개 카드를 내지 않는다
   });
 });

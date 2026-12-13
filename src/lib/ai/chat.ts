@@ -244,8 +244,9 @@ export function chatSystem(
 ): string {
   const p = [profile.type ? `성격유형 ${profile.type}` : null, profile.dayPillar ? `${profile.dayPillar} 일주` : null].filter(Boolean).join(', ');
   const cardRule =
-    persona.cardPolicy === 'never'
-      ? '- card 는 항상 none. 다른 캐릭터를 소개하지 마.'
+    // 일반 상담 4명(v2)은 다른 캐릭터를 직접 소개하지 않는다. 추천은 같은 고민 4회 제안(노션 1.3.1)으로만, 앱의 고정 문구로 한다
+    v2 || persona.cardPolicy === 'never'
+      ? '- card 는 항상 none. 다른 캐릭터나 다른 기능(사주·타로·카톡 분석·성향 검사)을 답에서 소개하거나 권하지 마. 사용자가 먼저 물으면 그런 기능이 있다는 것만 짧게 인정하고 지금 고민으로 돌아와.'
       : persona.cardPolicy === 'passive'
         ? '- 네 전문 밖(카톡 패턴 분석, 궁합·운세, 성향 테스트)이 분명히 필요할 때만 card 로 소개하고, 그 외엔 none.'
         : '- 상황과 고민이 어느 정도 보이면 card 로 전문 캐릭터를 소개해. 맞는 게 없으면 none.';

@@ -223,7 +223,8 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   // 상대 생일을 모른다고 했으면 궁합 카드는 내지 않는다 (양쪽 출생정보가 있어야 볼 수 있는 기능)
   const noPartnerBirth = msgs.some((m) => m.role === 'user' && PARTNER_BIRTH_UNKNOWN.test(m.content));
   const gated = gateCard(proposed, userTurns, shown);
-  const card = gated === 'compat' && noPartnerBirth ? 'none' : gated;
+  // 일반 상담 4명은 소개 카드를 내지 않는다 (추천은 같은 고민 4회 제안으로만)
+  const card = v2Id ? 'none' : gated === 'compat' && noPartnerBirth ? 'none' : gated;
   return json(200, {
     reply: proposed !== 'none' && card === 'none' ? stripCardMention(reply) : reply,
     card,
