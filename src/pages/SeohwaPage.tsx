@@ -27,7 +27,7 @@ import CompatSheet from '../components/CompatSheet';
 import BirthDateSheet from '../components/BirthDateSheet';
 import type { CompatCardData } from '../components/CompatCard';
 import HandoffSheet from '../components/HandoffSheet';
-import { compatTextOf } from '../components/CompatCard';
+import { handoffDraftOf, withLabel } from '../components/CompatCard';
 import { READING_FREE_USED } from '../lib/seohwa/reading';
 import { postApi } from '../lib/ai/client';
 import { readingKindOf } from '../lib/seohwa/reading';
@@ -180,7 +180,7 @@ export default function SeohwaPage({
       // 서화의 궁합 단계로 답을 받는다. 본인 정보는 저장된 값을 그대로 쓰고 상대 정보만 새로 보낸다
       const history = ((session ? store.getSession(session.id) : undefined)?.messages ?? []).map(({ role, content }) => ({ role, content }));
       type Res = { reply: string; safety: unknown; compat?: { label: string; score: number; grade: string } };
-      const r = await postApi<Res>('/api/chat', { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${name}와의 궁합을 봐줘.` }] });
+      const r = await postApi<Res>('/api/chat', { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${withLabel(name)} 궁합을 봐줘.` }] });
       const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply } } : { role: 'assistant' as const, content: r.reply };
       setAppend((v) => ({ items: [item], n: v.n + 1 }));
       setCompatOpen(false);
@@ -427,7 +427,7 @@ export default function SeohwaPage({
       )}
       {handoff && onHandoff && (
         <HandoffSheet
-          draft={`서화에게 ${handoff.label}와의 궁합을 봤어. ${compatTextOf(handoff).replace(/\s+/g, ' ').slice(0, 280)}\n우리 둘의 차이를 어떻게 맞춰 가면 좋을지 얘기하고 싶어.`}
+          draft={handoffDraftOf(handoff)}
           targets={[
             { id: 'hub-m', name: '최기훈', note: '오래 만나는 사이와 결혼 생활에서 차이를 어떻게 조율할지 함께 짚어요' },
             { id: 'hub-f', name: '김고은', note: '내 마음부터 정리하고 싶을 때' },

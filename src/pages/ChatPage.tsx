@@ -3,7 +3,7 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
-import CompatCard, { type CompatCardData } from '../components/CompatCard';
+import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type Session } from '../lib/sessions/store';
@@ -425,7 +425,7 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              {m.compat ? <CompatCard data={m.compat} onAsk={() => setInput(`${m.compat!.label}와의 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
+              {m.compat ? <CompatCard data={m.compat} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">

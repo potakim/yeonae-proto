@@ -20,4 +20,13 @@ describe('서화 고정 대사와 추천 주제', () => {
   it('프로필에 궁합 화면으로 바로 가는 버튼이 없다', () => {
     expect(byId('saju-master')!.extra).toBeUndefined();
   });
+
+  it('궁합 결과를 다른 상담사에게 넘길 초안은 사용자의 말로 쓰고, 서화의 말은 인용으로 구분하며 되물은 문장은 뺀다', async () => {
+    const { handoffDraftOf, withLabel } = await import('../../components/CompatCard');
+    expect(withLabel('지훈')).toBe('지훈과의');
+    expect(withLabel('그 사람')).toBe('그 사람과의');
+    expect(withLabel('민지')).toBe('민지와의');
+    const draft = handoffDraftOf({ label: '지훈', score: 69, grade: '노력하면 좋아져요', text: '자네가 주도하기 쉬워.\n\n자네는 요즘 어떤 일이 마음에 걸리니?' });
+    expect(draft).toBe('서화에게 지훈과의 궁합을 봤어(69점). 서화가 해 준 말: “자네가 주도하기 쉬워.”\n우리 둘의 차이를 어떻게 맞춰 가면 좋을지 얘기하고 싶어.');
+  });
 });

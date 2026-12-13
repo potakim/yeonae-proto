@@ -1,4 +1,5 @@
 import SaveAnalysisButton from './SaveAnalysisButton';
+import { josa } from '../lib/compat/compat';
 
 /** 채팅 안에 남는 궁합 결과 (대화 기록에 함께 저장된다). 풀이 문장은 서화의 궁합 단계 답변이다 */
 export interface CompatCardData {
@@ -18,6 +19,21 @@ export interface CompatCardData {
 }
 const legacyText = (d: CompatCardData) => [d.summary, d.chemistry, d.communication, d.conflict, d.advice, d.closing].filter(Boolean).join('\n\n');
 export const compatTextOf = (d: CompatCardData) => d.text ?? legacyText(d);
+/** '지훈과의', '그 사람과의' */
+export const withLabel = (label: string) => `${josa(label, '과/와')}의`;
+/**
+ * 다른 상담사에게 보낼 초안: 사용자의 말로 쓰고, 서화의 풀이는 인용으로 구분한다. 서화가 되물은 문장은 뺀다.
+ * 사용자가 고친 뒤 직접 보낸다.
+ */
+export function handoffDraftOf(d: CompatCardData): string {
+  const said = compatTextOf(d)
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .filter((x) => x && !x.endsWith('?'))
+    .join(' ')
+    .slice(0, 240);
+  return `서화에게 ${withLabel(d.label)} 궁합을 봤어(${d.score}점). 서화가 해 준 말: “${said}”\n우리 둘의 차이를 어떻게 맞춰 가면 좋을지 얘기하고 싶어.`;
+}
 
 /**
  * 궁합 결과 (노션 서화 1.5·1.6): 채팅 안에서 결과를 보고 같은 방에서 이어 간다.
@@ -26,14 +42,14 @@ export const compatTextOf = (d: CompatCardData) => d.text ?? legacyText(d);
 export default function CompatCard({ data, onAsk, onHandoff }: { data: CompatCardData; onAsk?: () => void; onHandoff?: () => void }) {
   const text = compatTextOf(data);
   return (
-    <article className="compat-card" aria-label={`${data.label}와의 궁합`}>
+    <article className="compat-card" aria-label={`${withLabel(data.label)} 궁합`}>
       <header>
         <span className="compat-card-score">
           {data.score}
           <small>점</small>
         </span>
         <span>
-          <strong>{data.headline ?? `${data.label}와의 궁합`}</strong>
+          <strong>{data.headline ?? `${withLabel(data.label)} 궁합`}</strong>
           <em>
             {data.label} · {data.grade}
           </em>
