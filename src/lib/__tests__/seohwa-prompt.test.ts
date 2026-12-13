@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { handleChat } from '../../../api/chat';
-import { SEOHWA_PROMPT_VERSION, stageOf, topicOf } from '../../../server/seohwa/prompt';
+import { SEOHWA_PROMPT_VERSION, selectedCellOf, stageOf, topicOf } from '../../../server/seohwa/prompt';
 import system from '../../../server/knowledge/seohwa/system_prompt.json';
 import { OBANG_LINES } from '../seohwa/obang';
 import type { CallModel } from '../../../server/llm';
+import { MARRIAGE_INTRO, SEOHWA_FIRST_TOPICS, isBareMarriageAsk } from '../../pages/SeohwaPage';
+import { askDraftOf } from '../../components/CharReadingSheet';
 
 const birth = { year: 1990, month: 5, day: 20, hour: 14, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female', longitude: 127, timeStandard: 'kst', dayBoundary: 'midnight' };
 
@@ -17,6 +19,9 @@ describe('서화 답변 프롬프트 (노션 서화 6.1·6.2)', () => {
   it('주제: 재회·도화·새 인연', () => {
     expect(topicOf('헤어진 사람과 다시 만날 수 있을까요?')).toBe('reunion');
     expect(topicOf('도화·매력')).toBe('dohwa');
+    expect(topicOf('다시 만날 수 있을까?')).toBe('reunion');
+    expect(topicOf('새 인연은 언제 올까?')).toBe('love_outlook');
+    expect(topicOf('내 사주에 도화가 있을까?')).toBe('dohwa');
     expect(topicOf('새 인연운')).toBe('love_outlook');
     expect(topicOf('싸우면 저만 계속 말해요')).toBeNull();
   });
@@ -55,5 +60,31 @@ describe('서화 답변 프롬프트 (노션 서화 6.1·6.2)', () => {
     const b = await run([{ role: 'user', content: '결혼운 보기' }]);
     expect(b.seen[0].system).toContain('"stage":"marriage"');
     expect(b.seen[0].system).toContain('"marriage_scope":"summary"');
+  });
+
+  it("'결혼운 보기'만 보내면 고정 대사로 되묻고, 그 답은 결혼운 단계로 간다", () => {
+    for (const t of ['결혼운 보기', '전체 결혼운 보기', '결혼운 봐줘']) expect(isBareMarriageAsk(t)).toBe(true);
+    for (const t of ['저는 몇 년에 결혼할까요?', '결혼운 보기 전에 재회운부터', '재회운']) expect(isBareMarriageAsk(t)).toBe(false);
+    expect(stageOf([{ role: 'user', content: '결혼운 보기' }, { role: 'assistant', content: MARRIAGE_INTRO }], '어떤 사람이랑 살지가 궁금해')).toBe('marriage');
+  });
+
+  it('글자 풀이에서 보낸 질문이면 그 글자·자리의 풀이 원문만 함께 넘긴다', async () => {
+    const draft = askDraftOf({ pillar: 'day', row: 'branch', hanja: '午' });
+    const cell = selectedCellOf(draft)!;
+    expect(cell).toMatchObject({ hanja: '午', position: '일지', name: '오화' });
+    expect(cell.reading.length).toBeGreaterThan(10);
+    // 같은 글자의 다른 자리 문구는 들어가지 않는다
+    const other = selectedCellOf(askDraftOf({ pillar: 'month', row: 'branch', hanja: '午' }))!;
+    expect(other.reading).not.toBe(cell.reading);
+    expect(other.common).toBe(cell.common);
+    // 辛(천간)과 申(지지)은 한자로 구분된다
+    expect(selectedCellOf(askDraftOf({ pillar: 'month', row: 'stem', hanja: '辛' }))!.position).toBe('월간');
+    expect(selectedCellOf('요즘 연락이 줄었어요')).toBeNull();
+    const r = await run([{ role: 'user', content: draft }]);
+    expect(r.seen[0].system).toContain('"selected_cell":{"hanja":"午","position":"일지"');
+  });
+
+  it('첫 화면의 추천 주제는 노션 1.5.1 의 여섯 개', () => {
+    expect([...SEOHWA_FIRST_TOPICS]).toEqual(['다시 만날 수 있을까?', '새 인연은 언제 올까?', '내 사주에 도화가 있을까?', '결혼운 보기', '둘의 궁합 보기', '오늘의 연애운']);
   });
 });

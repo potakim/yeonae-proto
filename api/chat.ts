@@ -83,7 +83,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   // 서화: 서버가 생년월일로 사주를 직접 계산한다 (브라우저가 보낸 간지·풀이는 받지 않는다). 생년월일은 저장하지 않는다.
   let saju: SajuPayload | null = null;
   if (persona.id === 'seohwa') {
-    if (!body.birth) return json(400, { error: '서화와 얘기하려면 출생 정보가 먼저 필요해요. 「사주 한눈에 보기」에서 입력해 주세요.', code: 'birth_required' });
+    if (!body.birth) return json(400, { error: '서화와 얘기하려면 출생 정보가 먼저 필요해요.', code: 'birth_required' });
     try {
       const birth = parseBirth(body.birth);
       saju = toLlmPayload(safeSaju(birth), todayKst(deps.now?.() ?? new Date()));

@@ -4,7 +4,7 @@
  *  「사주 한눈에 보기」는 채팅에서 여는 화면이고, 생년월일 변경은 프로필 줄의 ☰ 에서 한다.
  *  아직 없는 것: 달 인사·오방기·글자 풀이 시트(다음 묶음), 로그인·턴(서버 단계).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import SajuPage from './SajuPage';
 import ChatPage from './ChatPage';
@@ -32,6 +32,11 @@ export const SEOHWA_LINES = {
 } as const;
 /** 상담방의 추천 주제 — 누르면 입력창에 문구만 채운다 (노션 서화 1.3) */
 export const SEOHWA_TOPICS = ['재회운', '새 인연운', '도화·매력', '결혼운 보기', '오늘의 연애운', '내 사주 다시 보기', '궁합 보기'] as const;
+/** 첫 화면(아직 고민을 보내기 전)의 추천 주제 (노션 서화 1.5.1) */
+export const SEOHWA_FIRST_TOPICS = ['다시 만날 수 있을까?', '새 인연은 언제 올까?', '내 사주에 도화가 있을까?', '결혼운 보기', '둘의 궁합 보기', '오늘의 연애운'] as const;
+/** '결혼운 보기'만 보냈을 때 서화가 먼저 묻는 말 (노션 서화 1.5.2 「서화의 도입」). 고정 대사 */
+export const MARRIAGE_INTRO = '자네가 궁금한 건 언제 혼인하느냐는 거야, 아니면 어떤 사람하고 한집에서 살게 될지야?';
+export const isBareMarriageAsk = (text: string): boolean => /^(전체\s*)?결혼운(\s*(보기|봐\s*줘|보여\s*줘|볼래))?[.!?~]*$/.test(text.trim());
 /** 두 사람을 같이 봐 달라는 말인지 (전송한 문장으로 판단) */
 export const asksCompat = (text: string): boolean => /궁합|둘의 사주|두 사람.{0,8}(사주|같이 봐|맞는지)|우리 둘.{0,8}(사주|맞)/.test(text);
 
@@ -153,7 +158,14 @@ export default function SeohwaPage({
   // 오방기: 방마다 상태를 서버에서 받는다. 조회에 실패해도 상담은 그대로 된다 (고민 질문으로)
   const [obang, setObang] = useState<ObangStatus | null>(null);
   const [draw, setDraw] = useState<'pick' | 'view' | null>(null);
-  const [obangSkip, setObangSkip] = useState(false);
+  const [obangSkip, setObangSkip] = useState(false); // 첫 질문 자리의 제안을 건너뛰었거나 이미 뽑았다
+  const [obangAskDone, setObangAskDone] = useState(-1); // 대화 중 요청에 답한 시점(메시지 수). 그 뒤 다시 요청하면 선택지가 또 나온다
+  // 답이 끝난 방에 다시 들어오면 '지난 이야기'와 '새 고민' 중에 고른다 (노션 서화 「진입 경로별 첫 화면」)
+  const [resumeChoice, setResumeChoice] = useState(true);
+  // 생년월일을 받기 전에 보여 준 인사 — 방이 만들어지면 그 방의 인사로 넘긴다
+  const [preOpening, setPreOpening] = useState<string[] | null>(null);
+  // 방을 연 순간의 메시지 수 — 그 뒤로 말이 오가면 '지난 이야기 / 새 고민' 선택지는 사라진다
+  const opened = useRef(-1);
   const [obangRoom, setObangRoom] = useState<string | null>(readObangRoom);
   // 글자 풀이: 누른 칸과, '서화에게 더 물어보기'로 입력창에 채울 질문
   const [cell, setCell] = useState<ChartCell | null>(null);
@@ -166,6 +178,10 @@ export default function SeohwaPage({
     let alive = true;
     setObang(null);
     setObangSkip(false);
+    setObangAskDone(-1);
+    setResumeChoice(true);
+    setCell(null);
+    opened.current = store.getSession(roomId)?.messages.length ?? -1;
     const saved = savedOpening(roomId);
     setOpening(saved);
     const room = store.getSession(roomId);
@@ -203,6 +219,17 @@ export default function SeohwaPage({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 조건이 맞는 순간 한 번
   }, [entered, !!birth, !!session]);
 
+  // 02 첫인사: 생년월일을 받기 전에 첫마디와 달 문구를 먼저 보여 준다 (일지를 아직 몰라 위상의 기본 달 문구)
+  useEffect(() => {
+    if (!entered || birth) return;
+    let alive = true;
+    void fetchOpening(store, sessions.length > 0 ? 'return' : 'first', null).then((lines) => alive && lines && setPreOpening(lines));
+    return () => {
+      alive = false;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 입장한 순간 한 번
+  }, [entered, !!birth]);
+
   const enter = () => {
     try {
       localStorage.setItem(ENTERED_KEY, '1');
@@ -226,7 +253,9 @@ export default function SeohwaPage({
       return;
     }
     onBirth(input, placeOfLongitude(input.longitude));
-    ensureSession();
+    const made = ensureSession();
+    // 이미 보여 준 인사를 그 방의 인사로 남긴다 (같은 인사를 달 문구만 바꿔 다시 하지 않는다)
+    if (preOpening && made.messages.length === 0 && !savedOpening(made.id)) saveOpening(made.id, preOpening);
     window.scrollTo(0, 0);
   };
 
@@ -273,6 +302,7 @@ export default function SeohwaPage({
           initialEditing={view === 'birth-edit'}
           onSaved={(input, place) => {
             onBirth(input, place);
+            setCell(null); // 원국이 바뀌면 이전에 누른 글자를 다시 쓰지 않는다
             if (view === 'birth-edit') setView('chat'); // 저장하면 같은 방, 쓰던 글로 돌아온다
           }}
           onClear={() => {
@@ -297,9 +327,11 @@ export default function SeohwaPage({
           </div>
         </div>
         <div className="chat-list">
-          <div className="chat-row">
-            <div className="chat-bubble">{sessions.length > 0 ? SEOHWA_LINES.again : SEOHWA_LINES.first}</div>
-          </div>
+          {(preOpening ?? [sessions.length > 0 ? SEOHWA_LINES.again : SEOHWA_LINES.first]).map((t) => (
+            <div key={t} className="chat-row">
+              <div className="chat-bubble">{t}</div>
+            </div>
+          ))}
           <div className="chat-row">
             <div className="chat-bubble">{SEOHWA_LINES.birth}</div>
           </div>
@@ -342,11 +374,13 @@ export default function SeohwaPage({
             setObangRoom(session.id);
           }
           setObangSkip(true);
+          setObangAskDone(live.messages.length);
           setDraw(null);
           window.scrollTo(0, 0);
         }}
         onSkip={() => {
           setObangSkip(true);
+          setObangAskDone(live.messages.length);
           setDraw(null);
         }}
       />
@@ -400,26 +434,38 @@ export default function SeohwaPage({
         }
         beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} selected={cell} onCell={setCell} />}
         injectDraft={inject}
-        topicChips={offering ? undefined : [...SEOHWA_TOPICS]}
+        topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
-        fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : null)}
+        fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : isBareMarriageAsk(text) ? MARRIAGE_INTRO : null)}
         afterLastReply={(lastUser) =>
-          !obangSkip && asksObang(lastUser) ? (
+          asksObang(lastUser) && obangAskDone !== live.messages.length ? (
             // 대화 중 직접 요청: 언급만으로 뽑기 화면을 열지 않는다. 서화의 확인 대사는 고정 문구로 이미 말풍선에 들어갔다 (fixedReply)
             <div className="obang-ask">
               <div className="chip-row">
                 {obang?.today ? (
                   <>
                     <button onClick={() => setDraw('view')}>오늘 결과 보기</button>
-                    <button onClick={() => setObangSkip(true)}>대화 계속하기</button>
+                    <button onClick={() => setObangAskDone(live.messages.length)}>대화 계속하기</button>
                   </>
                 ) : (
                   <>
                     <button onClick={() => setDraw('pick')}>뽑아볼래요</button>
-                    <button onClick={() => setObangSkip(true)}>그냥 이야기할래요</button>
+                    <button onClick={() => setObangAskDone(live.messages.length)}>그냥 이야기할래요</button>
                   </>
                 )}
               </div>
+            </div>
+          ) : resumeChoice && opened.current === live.messages.length ? (
+            <div className="chip-row" aria-label="이어서 할 이야기">
+              <button onClick={() => setResumeChoice(false)}>지난 이야기 계속하기</button>
+              <button
+                onClick={() => {
+                  setResumeChoice(false);
+                  onSession(store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
+                }}
+              >
+                새로운 고민 이야기하기
+              </button>
             </div>
           ) : compatAsk === 'show' && asksCompat(lastUser) ? (
             <div className="chip-row" aria-label="궁합">
