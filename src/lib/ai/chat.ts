@@ -226,7 +226,7 @@ ${JSON.stringify({ character_prompt: v2.characterPrompt, reference_material: { c
 - handoff_fit: ${v2.handoff ? `지금 하던 문답이 한 차례 정리됐고, 사용자가 '${v2.handoff.fit}'에 해당해 ${v2.handoff.targetName}(${v2.handoff.reason})에게 연결하면 도움이 될 때만 true. 그냥 들어 달라고 했거나 문답·정리가 진행 중이면 false.` : '항상 false.'}
 - handoff_requested: ${v2.handoff ? `사용자가 이번 말에서 ${v2.handoff.targetName}이나 그 기능(${v2.handoff.reason})을 직접 요청했을 때만 true.` : '항상 false.'}
 - 연결·추천은 앱이 따로 보여 준다. 네 답에서 다른 캐릭터를 소개하거나 권하지 마.
-- practice_offer: ${v2.practice ? (v2.practice.allowed ? `대화 연습 제안. 제안 시점: ${v2.practice.when} 그때는 이번 답의 끝에 네가 상대역을 맡아 보내기 전에 연습해 보자고 한두 문장으로 먼저 제안하고 true 로 보고해. 사용자가 연습을 직접 청해도 같아. 본보기: ${JSON.stringify(v2.practice.examples)}. 새 대화창을 여는 버튼은 앱이 붙이니 버튼·화면 이름은 말하지 마. 제안하지 않았으면 false.` : '이 고민에서는 사용자가 연습을 원하지 않았어. 연습을 다시 권하지 말고 false. 사용자가 직접 연습을 청할 때만 제안하고 true.') : '항상 false.'}`;
+- practice_offer: ${v2.practice ? (v2.practice.allowed ? `대화 연습 제안. 제안 시점: ${v2.practice.when} 그때는 이번 답의 끝에 네가 상대역을 맡아 보내기 전에 연습해 보자고 한두 문장으로 먼저 제안하고 true 로 보고해. 사용자가 연습을 직접 청해도 같아. 본보기: ${JSON.stringify(v2.practice.examples)}. 연습은 앱이 여는 새 대화창에서 한다. 이 방에서 상대역을 시작하거나 첫 문장을 여기서 말해 보라고 하지 말고, 버튼·화면 이름도 말하지 마. 제안하지 않았으면 false.` : '이 고민에서는 사용자가 연습을 원하지 않았어. 연습을 다시 권하지 말고 false. 사용자가 직접 연습을 청할 때만 제안하고 true.') : '항상 false.'}`;
 }
 
 export function chatSystem(

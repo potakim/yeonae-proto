@@ -600,7 +600,7 @@ export default function ChatPage({
               {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : m.situation ? (
                 <p className="hint center practice-situation">새 상황 · {m.content}</p>
               ) : (
-                <Bubble who={m.virtual ? '가상 상대' : m.realReply ? '실제 답장' : who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
+                <Bubble who={m.virtual ? '가상 상대' : m.realReply ? '실제 답장' : who} badge={m.realReply ? '내가 옮김' : undefined} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
               )}
               {m.advice && m.suggestion && (
                 <div className="advice-suggestion">
@@ -904,7 +904,7 @@ const TALK_GAP_MS = 650; // [[톡]] 연속 말풍선 간격 (노션 시안 기�
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** 답변의 빈 줄은 말풍선 구분 (캐릭터별 답변 형식). staged 면 말풍선을 하나씩 순서대로 보여 준다 */
-function Bubble({ who, text, safety, staged = false, onStep }: { who: string; text: string; safety?: boolean; staged?: boolean; onStep?: (shown: number) => void }) {
+function Bubble({ who, text, safety, staged = false, onStep, badge }: { who: string; text: string; safety?: boolean; staged?: boolean; onStep?: (shown: number) => void; /** 'AI' 대신 붙일 표시 (실제 답장은 AI 가 쓴 말이 아니다) */ badge?: string }) {
   // [[톡]] 이 있으면 그 줄에서만 나눈다(줄바꿈·문장부호로는 나누지 않는다). 없으면 빈 줄 구분
   const talk = text.includes(TALK_SPLIT);
   const split = safety ? [talk ? joinTalk(text) : text] : talk ? splitTalk(text).slice(0, 6) : text.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
@@ -922,7 +922,7 @@ function Bubble({ who, text, safety, staged = false, onStep }: { who: string; te
   return (
     <div className="chat-row">
       <div className="chat-who">
-        {who} <span className="ai-badge">{safety ? '안내' : 'AI'}</span>
+        {who} <span className="ai-badge">{safety ? '안내' : (badge ?? 'AI')}</span>
       </div>
       {parts.slice(0, shown).map((t, i) => (
         <div key={i} className={`chat-bubble ${safety ? 'safety' : ''}${i > 0 ? ' cont' : ''}${staged ? ' appear' : ''}`}>
