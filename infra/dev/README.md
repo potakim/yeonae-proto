@@ -6,7 +6,8 @@
 ## 1. 콘솔에서 (대표가 직접)
 
 1. Server: Ubuntu 22.04 또는 24.04, 2vCPU / 4GB 이상(이미지 빌드에 메모리가 필요하다), 공인 IP 1개.
-2. ACG(방화벽) 인바운드: 22 와 8080 을 **내 PC 의 공인 IP 만** 허용. 0.0.0.0/0 으로 열지 않는다.
+2. ACG(방화벽) 인바운드: 22 는 **내 PC 의 공인 IP 만** 허용. 도메인(HTTPS)으로 열 때는 80 과 443 을 0.0.0.0/0 으로 연다(인증서 발급에 필요). 8080 은 밖으로 열지 않는다.
+3. 도메인의 A 레코드를 서버 공인 IP 로 설정한다.
 
 ## 2. 서버에서
 
@@ -22,19 +23,19 @@ GIT_SSH_COMMAND="ssh -i ~/.ssh/yeonae_deploy" git clone -b feat/ncp-server git@g
 cd yeonae-proto/infra/dev
 
 ./init-env.sh                        # DB 비밀번호·암호화 키·접근 코드를 서버 안에서 만든다
-nano .env                            # ANTHROPIC_API_KEY (또는 클로바 키) 를 직접 넣는다
-docker compose up -d --build         # DB → 마이그레이션 → API 순서로 뜬다
+nano .env                            # ANTHROPIC_API_KEY (또는 클로바 키), SITE_DOMAIN 을 직접 넣는다
+docker compose --profile https up -d --build   # DB → 마이그레이션 → API → HTTPS 앞단 순서로 뜬다
 docker compose ps
-docker compose logs migrate api --tail 30
+docker compose logs migrate api caddy --tail 30
 curl -s localhost:8080/healthz       # {"ok":true,"provider":"anthropic","storage":true}
 ```
 
 ## 3. 내 PC 에서 시험 (PowerShell)
 
-`<IP>` 는 서버 공인 IP, `<코드>` 는 서버 `.env` 의 `INTERPRET_ACCESS_CODE` 값이다.
+`<도메인>` 은 `.env` 의 `SITE_DOMAIN`, `<코드>` 는 서버 `.env` 의 `INTERPRET_ACCESS_CODE` 값이다.
 
 ```powershell
-$base = "http://<IP>:8080"
+$base = "https://<도메인>"
 $code = @{ "x-access-code" = "<코드>" }
 $a = Invoke-RestMethod -Method Post "$base/v1/actors" -Headers $code
 $h = $code + @{ Authorization = "Bearer $($a.token)" }
@@ -55,13 +56,14 @@ docker compose exec db psql -U yeonae -c "select seq, sender, left(encode(conten
 ## 4. 고쳐서 다시 올리기 · 치우기
 
 ```bash
-GIT_SSH_COMMAND="ssh -i ~/.ssh/yeonae_deploy" git pull && docker compose up -d --build
+GIT_SSH_COMMAND="ssh -i ~/.ssh/yeonae_deploy" git pull && docker compose --profile https up -d --build
 docker compose down          # 멈춤 (대화는 남는다)
 docker compose down -v       # DB 까지 지움
 ```
 
 ## 알아둘 점
 
-- 지금은 HTTP 다. 접근 코드와 토큰이 암호화 없이 오가므로 ACG 를 내 IP 로만 열어 둔 상태에서만 쓴다. 화면(HTTPS)에서 부르려면 로드밸런서와 인증서가 먼저 필요하다.
+- 443 은 인터넷 전체에 열려 있다. `/v1` 과 `/api` 는 접근 코드(`INTERPRET_ACCESS_CODE`)가 있어야 쓸 수 있고, `/healthz` 만 코드 없이 응답한다.
+- 도메인 없이 시험할 때는 `--profile https` 를 빼고, 서버 안에서 `curl localhost:8080` 으로만 확인한다.
 - `.env` 를 지우거나 `DATA_KEYS` 를 바꾸면 저장된 대화를 읽을 수 없다.
 - 화면은 아직 `/v1` 을 쓰지 않는다. 이 시험은 API 만 확인한다.
