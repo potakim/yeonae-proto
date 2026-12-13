@@ -28,6 +28,12 @@ export interface StoredMsg {
   practiceDone?: boolean;
   /** 연습방: 가상 상대의 답 */
   virtual?: boolean;
+  /** 연습방: 담당 상담사의 조언과 추천 문장 */
+  advice?: boolean;
+  suggestion?: string;
+  /** 연습방: 사용자가 옮겨 적은 실제 답장 / 새 상황 */
+  realReply?: boolean;
+  situation?: boolean;
   /** 특수기능 제안이 붙은 답 (노션 1.3.1): 대상(seohwa 등). handoffDone 이면 닫았거나 보낸 제안이다 */
   handoff?: string;
   handoffDone?: boolean;

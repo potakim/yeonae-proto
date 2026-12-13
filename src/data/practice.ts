@@ -35,4 +35,21 @@ export const PRACTICE_WHEN: Record<PracticeCounselor, string> = {
   soeun: '사용자가 실제로 보낼 첫 연락·사과·약속 제안·답장을 어떻게 이어 갈지 망설일 때. 한 줄만 원하거나 하소연·거절·위험 상황이면 제안하지 않는다.',
   seonghyun: '사용자가 실제로 보낼 말이나 예상 답장을 고민할 때. 한 줄만 요청하면 문장부터 주고, 경청·거절·위험 상황에서는 제안하지 않는다.',
 };
+/** 조언: 익명·계정 통합 최초 1회 무료, 두 상담사의 모든 연습방에서 정상 가상 답변 3건마다 1회 추가 */
+export const ADVICE_EVERY = 3;
+export const freeAdviceLeft = (practiceReplies: number, adviceUsed: number): number => Math.max(0, 1 + Math.floor(practiceReplies / ADVICE_EVERY) - adviceUsed);
+export const ADVICE_BUTTON: Record<PracticeCounselor, string> = { soeun: '소영이한테 물어보기', seonghyun: '성현이한테 물어보기' };
+export const ADVICE = {
+  free: (n: number) => `무료 조언 ${n}회 남음`,
+  paid: '이번 조언은 일반 상담 1턴 사용',
+  use: '이 문장 사용하기',
+  suggestion: '추천 문장',
+  /** 삭제 확인창 보조 문구 */
+  keep: '남은 무료 조언과 적립 횟수는 유지돼요.',
+} as const;
+/** 조언의 방향 (노션 3.1 「역할」)과 본보기 (일반 연애상담 09) */
+export const ADVICE_STYLE: Record<PracticeCounselor, { how: string; example: { advice: string; suggestion: string } }> = {
+  soeun: { how: '보낼 문장의 표현을 다듬는다.', example: { advice: '갑작스러웠다는 건 먼저 인정해 주면 어때요? 연락한 이유도 짧게 덧붙여 봐요.', suggestion: '갑자기 연락해서 미안해. 그냥 잘 지내는지 궁금했어.' } },
+  seonghyun: { how: '확인한 사실과 추측을 나눠 다음 질문을 제안한다.', example: { advice: '지금 확인된 건 갑작스러웠다는 말까지예요. 거절이라고 단정하지 말고, 지금 얘기해도 괜찮은지 물어봐요.', suggestion: '갑자기 연락해서 놀랐겠다. 지금 잠깐 얘기해도 괜찮아?' } },
+};
 export const practiceHeader = (counselorName: string, left: number) => `${counselorName} · AI 가상 대화 · 남은 체험 ${left}턴`;

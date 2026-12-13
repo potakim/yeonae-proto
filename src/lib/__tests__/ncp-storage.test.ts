@@ -713,6 +713,7 @@ describe('/v1 대화 연습 (노션 최종기획안 3.1, 일반 연애상담 07)
         if (noteOut === null) throw new Error('model down');
         return { text: JSON.stringify({ note: noteOut }), stop: 'end_turn', usage: { input: 1, output: 1 } };
       }
+      if (system.includes('[연습 중 조언]')) return { text: JSON.stringify({ category: 'normal', advice: '먼저 인정해 주면 어때요?', suggestion: '"갑자기 연락해서 미안해."' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
       if (system.includes("'가상 상대' 역할")) {
         n += 1;
         return { text: JSON.stringify({ category: String(args.user).includes('위험') ? 'violence_victim' : 'normal', reply: `가상 답 ${n}` }), stop: 'end_turn', usage: { input: 1, output: 1 } };
@@ -754,7 +755,7 @@ describe('/v1 대화 연습 (노션 최종기획안 3.1, 일반 연애상담 07)
     expect(made.status).toBe(201);
     expect(made.body!.room).toMatchObject({ id: PID, kind: 'practice', character: 'soeun', parentId: room, title: '12월 11일 연습', noteConfirmed: false });
     expect(made.body!.room.note.length).toBe(100);
-    expect(made.body!.trial).toEqual({ left: 2, total: 2 });
+    expect(made.body!.trial).toEqual({ left: 2, total: 2, advice: 1 });
     const noteCall = seen.find((x) => x.system.includes('상대 노트 초안'))!;
     expect(noteCall.user).toContain('헤어진 지 한 달 됐고');
     expect(noteCall.user).not.toContain('다른 방의 비밀');
@@ -813,6 +814,70 @@ describe('/v1 대화 연습 (노션 최종기획안 3.1, 일반 연애상담 07)
     const r3 = await s.room(u, 'soeun');
     await say(u, r3, '먼저 연락하고 싶어');
     expect((await s.call('POST', `/v1/rooms/${r3}/practice`, u, { id: '55555555-5555-4555-8555-555555555555' })).body!.trial.left).toBe(2);
+  });
+});
+
+describe('/v1 대화 연습 2단계: 조언·실제 답장·새 상황 (노션 일반 연애상담 07·09)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  const seen: { system: string; history: unknown }[] = [];
+  const PID = '66666666-6666-4666-8666-666666666666';
+  beforeEach(async () => {
+    seen.length = 0;
+    let n = 0;
+    s = await setup(async (args) => {
+      const system = String(args.system);
+      seen.push({ system, history: args.history });
+      if (system.includes('상대 노트 초안')) return { text: JSON.stringify({ note: '그 사람 / 헤어진 지 한 달 / 안부 묻기' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      if (system.includes('[연습 중 조언]')) return { text: JSON.stringify({ category: 'normal', advice: '먼저 인정해 주면 어때요?', suggestion: '"갑자기 연락해서 미안해."' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      if (system.includes("'가상 상대' 역할")) return { text: JSON.stringify({ category: 'normal', reply: `가상 답 ${(n += 1)}` }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '이별', concern: '연락', partner: '', facts: [] }, reply: '응', card: 'none', episode_use: 'none', worry: 'same_worry', handoff_fit: false, handoff_requested: false, practice_offer: true }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+  });
+  const open = async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'soeun');
+    await s.call('POST', `/v1/rooms/${room}/messages`, t, { requestId: crypto.randomUUID(), content: '먼저 안부를 묻고 싶어' });
+    await s.call('POST', `/v1/rooms/${room}/practice`, t, { id: PID });
+    await s.call('POST', `/v1/rooms/${PID}/note`, t, { action: 'confirm' });
+    return t;
+  };
+  const say = (t: string, content: string) => s.call('POST', `/v1/rooms/${PID}/messages`, t, { requestId: crypto.randomUUID(), content });
+
+  it('조언: 가상 답을 받은 뒤에만, 무료 1회. 같은 요청은 한 번만 세고 추천 문장은 따옴표 없이 돌려준다', async () => {
+    const t = await open();
+    const rid = crypto.randomUUID();
+    expect((await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: rid })).body!.code).toBe('no_reply_yet');
+    await say(t, '잘 지내?');
+    const first = await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: rid });
+    expect(first.body!.message).toMatchObject({ sender: 'advice', content: '먼저 인정해 주면 어때요?', suggestion: '갑자기 연락해서 미안해.' });
+    expect(first.body!.usage).toMatchObject({ advice: 0, left: 1 }); // 조언은 체험 횟수를 쓰지 않는다
+    const advice = seen[seen.length - 1];
+    expect(advice.system).toContain('"character_prompt":{"name":"박소영"');
+    expect(advice.system).toContain('보낼 문장의 표현을 다듬는다');
+    expect(advice.system).toContain('그 사람 / 헤어진 지 한 달 / 안부 묻기');
+    const again = await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: rid });
+    expect(again.body).toMatchObject({ replayed: true });
+    expect((await s.raw.rows("select count(*)::int as n from messages where sender = 'advice'"))[0].n).toBe(1);
+    // 무료 조언을 다 쓰면 만들기 전에 알린다 (턴 차감은 로그인 뒤)
+    expect((await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: crypto.randomUUID() })).body!.code).toBe('advice_paid');
+    // 방을 지워도 사용 이력은 유지된다
+    await s.call('DELETE', `/v1/rooms/${PID}`, t);
+    expect((await s.raw.rows('select advice_used, practice_replies from actor_settings'))[0]).toMatchObject({ advice_used: 1, practice_replies: 1 });
+  });
+
+  it('실제 답장 반영과 새 상황은 무료이고 가상 답변으로 세지 않는다. 다음 가상 답변의 맥락에만 들어간다', async () => {
+    const t = await open();
+    await say(t, '잘 지내?');
+    const real = await s.call('POST', `/v1/rooms/${PID}/practice-context`, t, { type: 'real_reply', content: '응 잘 지내. 갑자기 왜?' });
+    expect(real.body!.message).toMatchObject({ sender: 'real_reply', content: '응 잘 지내. 갑자기 왜?' });
+    const next = await say(t, '그냥 생각나서');
+    expect(next.body!.trial.left).toBe(0); // 가상 답변 2건만 셌다
+    expect(JSON.stringify(seen[seen.length - 1].history)).toContain('(실제 답장) 응 잘 지내. 갑자기 왜?');
+    const sit = await s.call('POST', `/v1/rooms/${PID}/practice-context`, t, { type: 'situation', content: '약속을 잡은 뒤' });
+    expect(sit.body!.message).toMatchObject({ sender: 'fixed', situation: true });
+    expect((await s.call('POST', `/v1/rooms/${PID}/practice-context`, t, { type: 'other', content: 'x' })).status).toBe(400);
+    // 노트는 바뀌지 않는다
+    expect((await s.call('GET', `/v1/rooms/${PID}`, t)).body!.room.note).toBe('그 사람 / 헤어진 지 한 달 / 안부 묻기');
   });
 });
 

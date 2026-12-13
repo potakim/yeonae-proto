@@ -99,7 +99,8 @@ export default function ChatSidebar({
                 {s.pinned && <Icon name="pin" size={14} />}
                 {s.title}
               </span>
-              <span className="muted">{formatWhen(s.updatedAt)}</span>
+              {/* 연습방: 이름·담당·생성 시각·설정 여부만 보인다. 노트 내용이나 상대 별칭은 미리 보여 주지 않는다 */}
+              <span className="muted">{s.kind === 'practice' ? `연습 · ${c.name} · ${formatWhen(s.createdAt)} · ${s.noteConfirmed ? '노트 확인' : '노트 미확인'}` : formatWhen(s.updatedAt)}</span>
             </button>
             <button className="icon-btn small" onClick={() => setMenuFor(menuFor === s.id ? null : s.id)} aria-label={`${s.title} 메뉴`}>
               ⋯
@@ -168,6 +169,7 @@ export default function ChatSidebar({
           <div className="confirm" role="alertdialog" aria-modal="true" aria-label="대화방 삭제" onClick={(e) => e.stopPropagation()}>
             {/* 문구는 노션 최종기획안 1.9.3 그대로 */}
             <p>대화방을 삭제하면 대화기록과 대화 노트가 모두 사라집니다. 정말 삭제하시겠습니까?</p>
+            {deleting.kind === 'practice' && <p className="hint">남은 무료 조언과 적립 횟수는 유지돼요.</p>}
             <div className="confirm-actions">
               <button autoFocus onClick={() => setDeleting(null)}>취소</button>
               <button className="danger" onClick={() => remove(deleting)}>

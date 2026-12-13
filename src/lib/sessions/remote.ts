@@ -10,7 +10,7 @@
  *    같은 요청 ID 로 보내므로, 서버에서 이미 끝난 요청이면 저장된 답을 그대로 받는다 (두 번 저장되지 않는다).
  *  - 서버를 쓸 수 없는 곳(Vercel 미리보기, 로컬 vite)에서는 전부 예전처럼 이 기기에만 저장한다.
  */
-import { setPracticeTrial } from '../practice-client';
+import { setPracticeUsage } from '../practice-client';
 import { byId } from '../../data/characters';
 import { getAccessCode } from '../ai/client';
 import type { ChatMemo } from '../ai/chat';
@@ -61,6 +61,8 @@ interface MessageDto {
   handoff?: string;
   handoffClosed?: string;
   practiceOffer?: boolean;
+  suggestion?: string;
+  situation?: boolean;
   createdAt: string;
 }
 interface SendResult {
@@ -68,7 +70,7 @@ interface SendResult {
   messages: MessageDto[];
   memo: ChatMemo | null;
   episodes?: NonNullable<Session['episodes']>;
-  trial?: { left: number; total: number };
+  trial?: { left: number; total: number; advice?: number };
 }
 
 export interface RemoteOptions {
@@ -86,6 +88,9 @@ const toStored = (m: MessageDto): StoredMsg =>
         ...(m.card ? { card: m.card } : {}),
         ...(m.safety ? { safety: true } : {}),
         ...(m.sender === 'virtual_partner' ? { virtual: true } : {}),
+        ...(m.sender === 'advice' ? { advice: true, ...(m.suggestion ? { suggestion: m.suggestion } : {}) } : {}),
+        ...(m.sender === 'real_reply' ? { realReply: true } : {}),
+        ...(m.situation ? { situation: true } : {}),
         ...(m.handoff ? { handoff: m.handoff } : {}),
         ...(m.handoffClosed ? { handoffClosed: m.handoffClosed } : {}),
         ...(m.practiceOffer ? { practiceOffer: true } : {}),
@@ -335,8 +340,8 @@ export class RemoteSessionStore extends LocalSessionStore {
     if (!parent?.remote) throw new Error('이 상담방에서는 연습을 열 수 없어요.');
     await this.ensureRoom(parentId);
     const id = crypto.randomUUID();
-    const r = await this.call<{ room: RoomDto; trial: { left: number } }>('POST', `/v1/rooms/${parentId}/practice`, { id, title });
-    setPracticeTrial(r.trial.left);
+    const r = await this.call<{ room: RoomDto; trial: { left: number; advice?: number } }>('POST', `/v1/rooms/${parentId}/practice`, { id, title });
+    setPracticeUsage(r.trial);
     const t = Date.now();
     const s: Session = { id, character: parent.character, title: r.room.title, origin: 'new', parentId, memo: EMPTY_MEMO, messages: [], createdAt: t, updatedAt: t, remote: true, remoteUpdatedAt: r.room.updatedAt, kind: 'practice', note: r.room.note ?? null, noteConfirmed: !!r.room.noteConfirmed };
     this.blob.sessions.push(s);
@@ -345,8 +350,8 @@ export class RemoteSessionStore extends LocalSessionStore {
   }
   /** 상대 노트: confirm = 초안 확인(체험 시작), retry = 초안 다시 만들기 */
   async practiceNote(sessionId: string, action: 'confirm' | 'retry'): Promise<Session | undefined> {
-    const r = await this.call<{ room: RoomDto; trial: { left: number } }>('POST', `/v1/rooms/${sessionId}/note`, { action });
-    setPracticeTrial(r.trial.left);
+    const r = await this.call<{ room: RoomDto; trial: { left: number; advice?: number } }>('POST', `/v1/rooms/${sessionId}/note`, { action });
+    setPracticeUsage(r.trial);
     const s = this.getSession(sessionId);
     if (s) {
       s.note = r.room.note ?? null;
@@ -354,6 +359,30 @@ export class RemoteSessionStore extends LocalSessionStore {
       this.write(false);
     }
     return s;
+  }
+
+  /** 연습방에 서버가 저장한 말 한 줄을 사본에 붙인다 */
+  private appendCopy(sessionId: string, m: MessageDto): StoredMsg {
+    const stored = toStored(m);
+    const s = this.getSession(sessionId);
+    if (s) {
+      s.messages = [...s.messages, stored];
+      s.remoteUpdatedAt = m.createdAt;
+      s.updatedAt = Date.now();
+      this.write(false);
+    }
+    return stored;
+  }
+  /** 실제 답장 반영 / 새 상황으로 연습 (무료, 가상 답변으로 세지 않는다) */
+  async practiceContext(sessionId: string, type: 'real_reply' | 'situation', content: string): Promise<StoredMsg> {
+    const r = await this.call<{ message: MessageDto }>('POST', `/v1/rooms/${sessionId}/practice-context`, { type, content });
+    return this.appendCopy(sessionId, r.message);
+  }
+  /** 연습 중 조언. requestId 를 다시 쓰면 같은 조언이 돌아온다 */
+  async practiceAdvice(sessionId: string, requestId: string): Promise<StoredMsg> {
+    const r = await this.call<{ message: MessageDto; usage: { left: number; advice: number }; replayed: boolean }>('POST', `/v1/rooms/${sessionId}/advice`, { requestId });
+    setPracticeUsage(r.usage);
+    return r.replayed ? toStored(r.message) : this.appendCopy(sessionId, r.message);
   }
 
   remoteReply(sessionId: string, args: RemoteReplyArgs): Promise<RemoteReply> | null {
@@ -389,7 +418,7 @@ export class RemoteSessionStore extends LocalSessionStore {
       this.write(false);
     }
     const reply = result.messages.find((m) => m.sender !== 'user');
-    if (result.trial) setPracticeTrial(result.trial.left);
+    if (result.trial) setPracticeUsage(result.trial);
     return {
       reply: reply?.content ?? '',
       silent: result.silent,

@@ -21,8 +21,9 @@ import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/ob
 import { concernQuestion, isBranch, seohwaOpening } from '../seohwa/opening.js';
 import { BadRequest, rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { parseBirth } from '../birth.js';
-import { PRACTICE, PRACTICE_TRIAL, isPracticeCounselor } from '../../src/data/practice.js';
-import { practiceNote, practiceReply, PRACTICE_PROMPT_VERSION } from '../../api/practice.js';
+import { PRACTICE, PRACTICE_TRIAL, freeAdviceLeft, isPracticeCounselor } from '../../src/data/practice.js';
+import { practiceAdvice, practiceNote, practiceReply, PRACTICE_PROMPT_VERSION } from '../../api/practice.js';
+import { CHARACTER_PROMPTS } from '../persona-v2/data.js';
 import { safetyNote } from '../../src/lib/ai/chat.js';
 import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
@@ -109,7 +110,7 @@ export function createV1(options: V1Options) {
   });
 
   const messageDto = (m: MessageRow) => {
-    const { card, safety, evidence, noReply, handoff, handoffClosed, practiceOffer } = m.meta as { card?: string; safety?: unknown; evidence?: unknown; noReply?: boolean; handoff?: string; handoffClosed?: string; practiceOffer?: boolean };
+    const { card, safety, evidence, noReply, handoff, handoffClosed, practiceOffer, suggestion, situation } = m.meta as { card?: string; safety?: unknown; evidence?: unknown; noReply?: boolean; handoff?: string; handoffClosed?: string; practiceOffer?: boolean; suggestion?: string; situation?: boolean };
     return {
       id: m.id,
       seq: m.seq,
@@ -122,6 +123,8 @@ export function createV1(options: V1Options) {
       ...(handoff ? { handoff } : {}),
       ...(handoffClosed ? { handoffClosed } : {}),
       ...(practiceOffer ? { practiceOffer: true } : {}),
+      ...(suggestion ? { suggestion } : {}),
+      ...(situation ? { situation: true } : {}),
       createdAt: m.createdAt.toISOString(),
     };
   };
@@ -272,10 +275,79 @@ export function createV1(options: V1Options) {
   });
 
   /* ───────────── 대화 연습 (노션 최종기획안 3.1, 일반 연애상담 07) ───────────── */
-  const trialLeft = async (actorId: string) => {
-    const [row] = await db.select({ n: actorSettings.practiceReplies }).from(actorSettings).where(eq(actorSettings.actorId, actorId));
-    return Math.max(0, PRACTICE_TRIAL - (row?.n ?? 0));
+  const practiceUsage = async (actorId: string) => {
+    const [row] = await db.select({ n: actorSettings.practiceReplies, a: actorSettings.adviceUsed }).from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    return { left: Math.max(0, PRACTICE_TRIAL - (row?.n ?? 0)), total: PRACTICE_TRIAL, advice: freeAdviceLeft(row?.n ?? 0, row?.a ?? 0) };
   };
+  const trialLeft = async (actorId: string) => (await practiceUsage(actorId)).left;
+  /** 연습 대화의 맥락: 마지막 '새 상황' 뒤의 말만 쓴다. 실제 답장은 표시를 붙여 구분한다 */
+  const practiceContext = async (room: RoomRow) => {
+    const recent = (await db.select().from(messages).where(eq(messages.roomId, room.id)).orderBy(desc(messages.seq)).limit(MAX_TURNS)).reverse();
+    const at = recent.map((m) => !!(m.meta as { situation?: boolean }).situation).lastIndexOf(true);
+    const situation = at >= 0 ? open(keyring, recent[at].contentEnc, aad.content(recent[at].id)) : null;
+    const history = recent
+      .slice(at + 1)
+      .filter((m) => m.sender === 'user' || m.sender === 'virtual_partner' || m.sender === 'real_reply')
+      .map((m) => ({ role: m.sender === 'user' ? ('user' as const) : ('assistant' as const), content: `${m.sender === 'real_reply' ? '(실제 답장) ' : ''}${open(keyring, m.contentEnc, aad.content(m.id))}` }));
+    return { situation, history };
+  };
+  /** 연습방에 턴을 쓰지 않는 말 한 줄을 남긴다 (실제 답장·새 상황·조언) */
+  const appendPractice = async (room: RoomRow, sender: 'real_reply' | 'fixed' | 'advice', content: string, meta: Record<string, unknown>) =>
+    db.transaction(async (tx) => {
+      const [locked] = await tx.select({ nextSeq: rooms.nextSeq }).from(rooms).where(eq(rooms.id, room.id)).for('update');
+      if (!locked) return null;
+      const id = crypto.randomUUID();
+      const t = now();
+      const [row] = await tx.insert(messages).values({ id, roomId: room.id, seq: locked.nextSeq, sender, contentEnc: seal(keyring, content, aad.content(id)), meta, createdAt: t }).returning();
+      await tx.update(rooms).set({ nextSeq: locked.nextSeq + 1, updatedAt: t }).where(eq(rooms.id, room.id));
+      return row;
+    });
+  const practiceRoom = async (c: Ctx) => {
+    const room = await ownRoom(c.get('actorId'), c.req.param('id'));
+    return room && room.kind === 'practice' && room.noteEnc && room.noteConfirmedAt ? room : null;
+  };
+  // 실제 답장 반영 / 새 상황으로 연습: 사용자가 입력·확인한 문장만 이 방의 맥락에 넣는다. 노트를 바꾸지 않고 무료이며 가상 답변으로 세지 않는다
+  v1.post('/rooms/:id/practice-context', async (c) => {
+    const room = await practiceRoom(c);
+    if (!room) return fail(c, 404, '없는 연습방이에요.');
+    const body = await readBody(c, 2000);
+    if (body instanceof Response) return body;
+    const content = typeof body.content === 'string' ? body.content.trim().slice(0, MAX_CHARS) : '';
+    if (!content || (body.type !== 'real_reply' && body.type !== 'situation')) return fail(c, 400, '내용을 입력해 주세요.');
+    const row = body.type === 'real_reply' ? await appendPractice(room, 'real_reply', content, {}) : await appendPractice(room, 'fixed', content, { situation: true });
+    if (!row) return fail(c, 404, '없는 연습방이에요.');
+    return c.json({ message: messageDto(row) });
+  });
+  // 연습 중 조언: 무료 조언이 남아 있을 때만 만든다. 정상 저장될 때 1회 쓴다. 같은 요청 ID 는 한 번만 센다
+  v1.post('/rooms/:id/advice', async (c) => {
+    const actorId = c.get('actorId');
+    const room = await practiceRoom(c);
+    if (!room || !isPracticeCounselor(room.character)) return fail(c, 404, '없는 연습방이에요.');
+    const body = await readBody(c, 200);
+    if (body instanceof Response) return body;
+    if (!isUuid(body.requestId)) return fail(c, 400, 'requestId(UUID)가 필요해요.');
+    const [dup] = await db.select().from(messages).where(and(eq(messages.roomId, room.id), eq(messages.requestId, body.requestId)));
+    if (dup) return c.json({ message: messageDto(dup), usage: await practiceUsage(actorId), replayed: true });
+    // 무료 조언이 없으면 일반 상담 1턴을 쓴다 — 턴 집계는 로그인 뒤에 붙는다
+    if ((await practiceUsage(actorId)).advice <= 0) return c.json({ error: '무료 조언을 모두 썼어요. 다음 조언부터는 일반 상담 1턴을 써요. 로그인 뒤에 이어 갈 수 있어요.', code: 'advice_paid' }, 403);
+    const { history } = await practiceContext(room);
+    if (!history.some((m) => m.role === 'assistant')) return fail(c, 409, '가상 상대의 답을 받은 뒤에 물어볼 수 있어요.', 'no_reply_yet');
+    const out = await practiceAdvice(room.character, CHARACTER_PROMPTS[room.character], open(keyring, room.noteEnc!, aad.note(room.id)), history, env, options.deps);
+    if (out instanceof Response) return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    if (out.category !== 'normal' || !out.advice) return c.json({ error: `조언은 잠깐 멈출게요. ${safetyNote(out.category === 'normal' ? 'crisis' : out.category, 'polite')}`, code: 'safety' }, 409);
+    const row = await db.transaction(async (tx) => {
+      const [locked] = await tx.select({ nextSeq: rooms.nextSeq }).from(rooms).where(eq(rooms.id, room.id)).for('update');
+      if (!locked) return null;
+      const id = crypto.randomUUID();
+      const t = now();
+      const [made] = await tx.insert(messages).values({ id, roomId: room.id, seq: locked.nextSeq, sender: 'advice', contentEnc: seal(keyring, out.advice, aad.content(id)), meta: { suggestion: out.suggestion, model: out.model, promptVersion: PRACTICE_PROMPT_VERSION }, requestId: body.requestId as string, createdAt: t }).returning();
+      await tx.update(rooms).set({ nextSeq: locked.nextSeq + 1, updatedAt: t }).where(eq(rooms.id, room.id));
+      await tx.insert(actorSettings).values({ actorId, adviceUsed: 1 }).onConflictDoUpdate({ target: actorSettings.actorId, set: { adviceUsed: sql`${actorSettings.adviceUsed} + 1` } });
+      return made;
+    });
+    if (!row) return fail(c, 404, '없는 연습방이에요.');
+    return c.json({ message: messageDto(row), usage: await practiceUsage(actorId), replayed: false });
+  });
   /** 제안을 받은 일반 상담방에서 사용자가 직접 한 말만으로 노트 초안을 만든다. 다른 방·공통 기억은 쓰지 않는다 */
   const draftNote = async (parent: RoomRow): Promise<string | null> => {
     const said = (await db.select().from(messages).where(and(eq(messages.roomId, parent.id), eq(messages.sender, 'user'))).orderBy(desc(messages.seq)).limit(MAX_TURNS)).reverse().map((m) => open(keyring, m.contentEnc, aad.content(m.id)));
@@ -312,7 +384,7 @@ export function createV1(options: V1Options) {
       const note = await draftNote(parent);
       if (note) [room] = await db.update(rooms).set({ noteEnc: seal(keyring, note, aad.note(room.id)) }).where(eq(rooms.id, room.id)).returning();
     }
-    return c.json({ room: roomDto(room, true), trial: { left: await trialLeft(actorId), total: PRACTICE_TRIAL } }, had ? 200 : 201);
+    return c.json({ room: roomDto(room, true), trial: await practiceUsage(actorId) }, had ? 200 : 201);
   });
   // '여기서 계속 이야기하기': 이 고민에서는 연습을 다시 권하지 않는다
   v1.post('/rooms/:id/practice/decline', async (c) => {
@@ -337,7 +409,7 @@ export function createV1(options: V1Options) {
       if (!room.noteEnc) return fail(c, 409, '확인할 초안이 없어요.', 'note_required');
       if (!room.noteConfirmedAt) [room] = await db.update(rooms).set({ noteConfirmedAt: now() }).where(eq(rooms.id, room.id)).returning();
     } else return fail(c, 400, 'action 을 확인해 주세요.');
-    return c.json({ room: roomDto(room, true), trial: { left: await trialLeft(actorId), total: PRACTICE_TRIAL } });
+    return c.json({ room: roomDto(room, true), trial: await practiceUsage(actorId) });
   });
 
   /** 연습방에서 보낸 말 → 가상 상대의 답 한 번. 정상 저장될 때만 체험 1회를 쓴다 */
@@ -348,11 +420,8 @@ export function createV1(options: V1Options) {
     const attempt = await claim(c, requestId, actorId, room.id);
     if (typeof attempt !== 'number') return attempt;
     try {
-      const recent = (await db.select().from(messages).where(eq(messages.roomId, room.id)).orderBy(desc(messages.seq)).limit(MAX_TURNS)).reverse();
-      const history = recent
-        .filter((m) => m.sender === 'user' || m.sender === 'virtual_partner' || m.sender === 'real_reply')
-        .map((m) => ({ role: m.sender === 'user' ? ('user' as const) : ('assistant' as const), content: open(keyring, m.contentEnc, aad.content(m.id)) }));
-      const out = await practiceReply(open(keyring, room.noteEnc, aad.note(room.id)), history, content, env, options.deps);
+      const { situation, history } = await practiceContext(room);
+      const out = await practiceReply(open(keyring, room.noteEnc, aad.note(room.id)), history, content, env, options.deps, situation);
       if (out instanceof Response) {
         await finish(requestId, attempt, `practice_${out.status}`);
         return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -387,7 +456,7 @@ export function createV1(options: V1Options) {
         await finish(requestId, attempt, 'room_deleted');
         return fail(c, 404, '없는 대화방이에요.');
       }
-      return c.json({ requestId, status: 'succeeded', replayed: false, silent: false, messages: saved.map(messageDto), memo: null, trial: { left: await trialLeft(actorId), total: PRACTICE_TRIAL } });
+      return c.json({ requestId, status: 'succeeded', replayed: false, silent: false, messages: saved.map(messageDto), memo: null, trial: await practiceUsage(actorId) });
     } catch (error) {
       if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
       await finish(requestId, attempt, 'exception').catch(() => {});

@@ -6,8 +6,8 @@ import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
-import { PRACTICE, PRACTICE_TRIAL, practiceHeader } from '../data/practice';
-import { usePracticeTrial } from '../lib/practice-client';
+import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, practiceHeader } from '../data/practice';
+import { usePracticeUsage } from '../lib/practice-client';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
@@ -42,6 +42,10 @@ interface Msg {
   practiceOffer?: boolean;
   practiceDone?: boolean;
   virtual?: boolean;
+  advice?: boolean;
+  suggestion?: string;
+  realReply?: boolean;
+  situation?: boolean;
   /** 서화: 채팅 안에서 본 궁합 결과 */
   compat?: CompatCardData;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
@@ -308,11 +312,17 @@ export default function ChatPage({
 
   // ── 대화 연습 (박소영·이성현, 노션 3.1)
   const practice = session.kind === 'practice';
-  const trial = usePracticeTrial();
+  const usage = usePracticeUsage();
+  const trial = usage?.left ?? null;
+  const practiceLock = useRef(false);
+  const [ctxForm, setCtxForm] = useState<{ type: 'real_reply' | 'situation'; text: string } | null>(null);
   const [practiceLimit, setPracticeLimit] = useState(false);
   const [practiceBusy, setPracticeBusy] = useState(false);
   const [note, setNote] = useState<{ text: string | null; confirmed: boolean }>({ text: session.note ?? null, confirmed: !!session.noteConfirmed });
-  type PracticeStore = { startPractice?: (parentId: string, title: string) => Promise<Session>; practiceNote?: (id: string, action: 'confirm' | 'retry') => Promise<Session | undefined>; feature?: (m: 'POST', p: string, b?: unknown) => Promise<unknown> | null };
+  type PracticeStore = {
+    practiceContext?: (id: string, type: 'real_reply' | 'situation', content: string) => Promise<Msg>;
+    practiceAdvice?: (id: string, requestId: string) => Promise<Msg>;
+    startPractice?: (parentId: string, title: string) => Promise<Session>; practiceNote?: (id: string, action: 'confirm' | 'retry') => Promise<Session | undefined>; feature?: (m: 'POST', p: string, b?: unknown) => Promise<unknown> | null };
   const ps = store as PracticeStore;
   const closePracticeOffer = (i: number) => {
     const all = msgs.map((m, k) => (k === i ? { ...m, practiceDone: true } : m));
@@ -321,7 +331,9 @@ export default function ChatPage({
   };
   /** '새 대화창에서 연습하기' — 새 연습방을 무료로 만들고 그 방으로 간다. 누르는 동안 다시 눌러도 한 방만 만든다 */
   const startPractice = async (i: number) => {
-    if (practiceBusy || !ps.startPractice) return;
+    // 연달아 눌러도 한 방만 만든다 (상태 갱신을 기다리지 않고 바로 잠근다)
+    if (practiceLock.current || !ps.startPractice) return;
+    practiceLock.current = true;
     setPracticeBusy(true);
     setError(null);
     try {
@@ -331,6 +343,44 @@ export default function ChatPage({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      practiceLock.current = false;
+      setPracticeBusy(false);
+    }
+  };
+  /** 실제 답장 반영 / 새 상황으로 연습: 확인한 문장만 이 방의 맥락에 넣는다 (무료) */
+  const addContext = async () => {
+    if (!ctxForm?.text.trim() || practiceLock.current || !ps.practiceContext) return;
+    practiceLock.current = true;
+    setPracticeBusy(true);
+    setError(null);
+    try {
+      const m = await ps.practiceContext(session.id, ctxForm.type, ctxForm.text.trim());
+      setMsgs((cur) => [...cur, m]);
+      setCtxForm(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      practiceLock.current = false;
+      setPracticeBusy(false);
+    }
+  };
+  /** 담당 상담사에게 물어보기. 조언만 받고, 추천 문장은 사용자가 눌러야 입력창에 들어간다 */
+  const adviceId = useRef<string | null>(null);
+  const askAdvice = async () => {
+    if (practiceLock.current || !ps.practiceAdvice) return;
+    practiceLock.current = true;
+    setPracticeBusy(true);
+    setError(null);
+    adviceId.current ??= crypto.randomUUID();
+    try {
+      const m = await ps.practiceAdvice(session.id, adviceId.current);
+      adviceId.current = null;
+      setMsgs((cur) => (cur.some((x) => x.advice && x.content === m.content) ? cur : [...cur, m]));
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'processing') adviceId.current = null;
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      practiceLock.current = false;
       setPracticeBusy(false);
     }
   };
@@ -547,7 +597,20 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={m.virtual ? '가상 상대' : who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
+              {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : m.situation ? (
+                <p className="hint center practice-situation">새 상황 · {m.content}</p>
+              ) : (
+                <Bubble who={m.virtual ? '가상 상대' : m.realReply ? '실제 답장' : who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
+              )}
+              {m.advice && m.suggestion && (
+                <div className="advice-suggestion">
+                  <span>{ADVICE.suggestion}</span>
+                  <p>{m.suggestion}</p>
+                  <button className="btn-secondary" onClick={() => setInput(m.suggestion!)}>
+                    {ADVICE.use}
+                  </button>
+                </div>
+              )}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.practiceOffer && !m.practiceDone && (
                 <div className="practice-offer">
@@ -681,6 +744,32 @@ export default function ChatPage({
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {practice && note.confirmed && isPracticeCounselor(persona.id) && (
+        <div className="practice-tools">
+          {ctxForm ? (
+            <div className="practice-form">
+              <span>{ctxForm.type === 'real_reply' ? '실제로 받은 답장을 그대로 옮겨 적어 주세요. 가상 대사와 구분해 이 방에만 반영해요.' : '같은 상대와 연습할 새 상황을 적어 주세요. 예: 약속을 잡은 뒤 / 답장이 하루 늦게 온 날'}</span>
+              <textarea className="text-input" rows={2} maxLength={500} value={ctxForm.text} onChange={(e) => setCtxForm({ ...ctxForm, text: e.target.value })} />
+              <div className="chip-row">
+                <button disabled={!ctxForm.text.trim() || practiceBusy} onClick={() => void addContext()}>
+                  반영하기
+                </button>
+                <button onClick={() => setCtxForm(null)}>취소</button>
+              </div>
+            </div>
+          ) : (
+            <div className="chip-row">
+              <button disabled={practiceBusy || !msgs.some((m) => m.virtual)} onClick={() => void askAdvice()}>
+                {ADVICE_BUTTON[persona.id]}
+                <small> · {usage?.advice === 0 ? '1턴' : ADVICE.free(usage?.advice ?? 1)}</small>
+              </button>
+              <button onClick={() => setCtxForm({ type: 'real_reply', text: '' })}>실제 답장 반영</button>
+              <button onClick={() => setCtxForm({ type: 'situation', text: '' })}>새 상황으로 연습</button>
+              {session.parentId && store.getSession(session.parentId) && <button onClick={() => onSwitchSession(store.getSession(session.parentId!)!)}>연습 끝내고 상담방으로</button>}
+            </div>
+          )}
         </div>
       )}
       {practice && practiceLimit && (
