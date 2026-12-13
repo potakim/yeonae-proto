@@ -7,16 +7,16 @@
  */
 import system from '../server/knowledge/seohwa/system_prompt.json' with { type: 'json' };
 import { CATEGORIES, MAX_CHARS, MAX_TURNS, strongCrisis, type Category } from '../src/lib/ai/chat.js';
-import { TALISMANS, talismanOf } from '../src/data/seohwa/talismans.js';
+import { TALISMANS, TALISMAN_OFFER_EXAMPLES, talismanOf } from '../src/data/seohwa/talismans.js';
 import { callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 
-export const TALISMAN_SUGGEST_VERSION = 'seohwa-notion-6.2+talisman-suggest-2026-12-14.2';
+export const TALISMAN_SUGGEST_VERSION = 'seohwa-notion-6.2+talisman-suggest-2026-12-14.3';
 
 const CONTRACT = `
 [앱 연결 규칙 — 위 JSON 이 서화의 시스템 메시지이고, 아래는 앱이 답을 받기 위해 붙인 형식이다. 위 내용과 어긋나면 위가 우선한다]
 - request.stage 는 "talisman_suggest" 다. 방금 두 사람의 궁합 결과가 표시됐다. request.candidates 가 활성 부적 후보 전체다.
 - 이 대화에서 사용자가 현재 상대에 관해 직접 말한 고민과 원하는 변화만 근거로 쓴다. 궁합 점수나 합충으로 없는 문제를 만들지 않는다.
-- 고민과 목표가 분명하면 recommended_talisman_id 에 후보의 네 자리 ID 하나를 넣고, recommendation_message 에 그 고민을 한 문장으로 짚은 뒤 해당 용도를 짧게 제안하는 서화의 대사를 쓴다.
+- 고민과 목표가 분명하면 recommended_talisman_id 에 후보의 네 자리 ID 하나를 넣고, recommendation_message 에 서화의 대사를 쓴다: 사용자가 말한 고민을 한 문장으로 짚고, 그 마음을 담아 부적을 써 줄지 묻는 문장으로 끝낸다. 두 문장을 넘기지 않는다. 부적의 뜻을 설명하거나 효과를 말하지 않는다. request.offer_examples 가 말투와 길이의 본보기다.
 - 고민이 불분명하거나 목표가 모호하면 needs_clarification 을 true, recommended_talisman_id 를 "none", alternative_talisman_ids 를 빈 배열로 두고 recommendation_message 에 확인 질문 하나만 쓴다. 고민을 전혀 말하지 않았으면 recommendation_message 는 빈 문자열로 둔다.
 - alternative_talisman_ids 는 실제로 확인된 다른 고민이 있을 때만, 기본 추천과 겹치지 않게 최대 2개.
 - category: normal / crisis / harm_others / violence_victim / harmful_request / sexual. 폭력·협박·스토킹·강압적 통제·자해·타해 위험이나 상대를 강제로 통제하려는 요청이 있으면 normal 이 아니다. 그때는 추천하지 않는다.
@@ -67,7 +67,7 @@ export async function handleTalisman(request: Request, deps: HandlerDeps = {}): 
   const call = resolveCaller(env, deps.callModel);
   if (call instanceof Response) return call;
   const model = env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light');
-  const req = { stage: 'talisman_suggest', partner_label: label || '그 사람', candidates: TALISMANS.map((t) => ({ id: t.id, name: `${t.name}(${t.hanja})`, concern: t.concern })) };
+  const req = { stage: 'talisman_suggest', partner_label: label || '그 사람', offer_examples: TALISMAN_OFFER_EXAMPLES, candidates: TALISMANS.map((t) => ({ id: t.id, name: `${t.name}(${t.hanja})`, concern: t.concern })) };
   type Out = { category: Category; concern_summary: string; recommended_talisman_id: string | null; alternative_talisman_ids: string[]; needs_clarification: boolean; recommendation_message: string };
   const r = await callJson<Out>(
     call,
@@ -87,6 +87,8 @@ export async function handleTalisman(request: Request, deps: HandlerDeps = {}): 
     concernSummary: typeof r.data.concern_summary === 'string' ? r.data.concern_summary.trim().slice(0, 80) : '',
     message: typeof r.data.recommendation_message === 'string' ? r.data.recommendation_message.trim().slice(0, 200) : '',
   };
+  // 고민 없이 궁합만 본 경우에는 화면의 고정 문구와 일반 용도 선택지를 쓴다 (1.7.2 「고민 없이 궁합만 조회함」)
+  if (!out.recommendedId && !out.concernSummary) out.message = '';
   return json(200, { ...out, meta: { ...meta, model, usage: r.usage } });
 }
 

@@ -71,7 +71,16 @@ export default function TalismanOffer({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 결과가 처음 보일 때 한 번만
   }, []);
 
-  if (!value || value.state === 'blocked') return null;
+  if (value?.state === 'blocked') return null;
+  // 같은 상담에서 이미 거절해 자동으로 권하지 않는 결과: 직접 고를 때만 연다
+  if (!value)
+    return auto ? null : (
+      <div className="talisman-offer quiet">
+        <button className="btn-text" onClick={() => onChange({ state: 'needsChoice', message: TALISMAN_LINES.ask })}>
+          부적 용도 고르기
+        </button>
+      </div>
+    );
   if (value.state === 'pending') return <p className="hint talisman-wait">서화가 부적에 담을 마음을 살펴보는 중…</p>;
   const pick = (id: string) => {
     const t = talismanOf(id);

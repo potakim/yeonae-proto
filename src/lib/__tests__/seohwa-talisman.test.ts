@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleTalisman } from '../../../api/talisman';
-import { TALISMANS, TALISMAN_GENERAL, TALISMAN_GROUPS, talismanOf } from '../../data/seohwa/talismans';
+import { TALISMANS, TALISMAN_GENERAL, TALISMAN_GROUPS, TALISMAN_OFFER_EXAMPLES, talismanOf } from '../../data/seohwa/talismans';
 
 const post = (body: unknown, reply: Record<string, unknown> | null, seen: string[] = []) =>
   handleTalisman(new Request('http://x/api/talisman', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, body: JSON.stringify(body) }), {
@@ -34,11 +34,20 @@ describe('서화 부적 (노션 서화 1.7)', () => {
     expect(seen[0]).toContain('"stage":"talisman_suggest"');
     expect(seen[0]).toContain('"partner_label":"지훈"');
     expect(seen[0]).not.toContain('saju_context');
+    expect(seen[0]).toContain(TALISMAN_OFFER_EXAMPLES['0001']);
+    expect(Object.keys(TALISMAN_OFFER_EXAMPLES).length).toBe(15);
   });
 
   it('추천 ID 가 없거나 모르는 ID 면 용도 확인으로 돌린다 (대안도 비운다)', async () => {
     const r = await post({ messages: talk }, { recommended_talisman_id: 'T001', alternative_talisman_ids: ['0002'], recommendation_message: '다시 이야기해보고 싶은 쪽이야, 아니면 마음을 정리하고 싶은 쪽이야?' });
     expect(r.body).toMatchObject({ safe: true, recommendedId: null, alternativeIds: [], needsClarification: true });
+  });
+
+  it('고민 없이 궁합만 봤으면 모델이 쓴 질문을 버리고 화면의 고정 문구를 쓰게 한다. 고민은 있는데 목표가 모호하면 확인 질문을 남긴다', async () => {
+    const none = await post({ messages: [{ role: 'user', content: '궁합 봐줘' }] }, { recommendation_message: '제일 답답한 게 뭔지 말해보거라.' });
+    expect(none.body).toMatchObject({ recommendedId: null, needsClarification: true, concernSummary: '', message: '' });
+    const vague = await post({ messages: talk }, { concern_summary: '헤어진 사람이 자꾸 생각남', recommendation_message: '다시 이야기해보고 싶은 쪽이야, 아니면 마음을 정리하고 싶은 쪽이야?' });
+    expect(vague.body.message).toBe('다시 이야기해보고 싶은 쪽이야, 아니면 마음을 정리하고 싶은 쪽이야?');
   });
 
   it('모델 출력 형식: 추천 ID 는 문자열 enum 하나다 (null 이 섞인 enum 은 모델 API 가 거절한다)', async () => {
