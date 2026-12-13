@@ -215,8 +215,10 @@ describe('/v1 메시지 전송', () => {
     expect(seen[1].system).toContain('사귄 지 100일');
     const got = await s.call('GET', `/v1/rooms/${id}`, token);
     expect(got.body!.messages.map((m: any) => m.content)).toEqual(['남친이 요즘 연락이 뜸해요', '답1', '어떻게 말을 꺼낼까요', '답2']);
-    // 응답에 메모·모델 내부값을 싣지 않는다
-    expect(JSON.stringify(first.body)).not.toContain('사귄 지');
+    // 메모는 본인에게 돌려주고(화면의 기억 지우기·이어서 상담용), 모델 내부값(요지)은 싣지 않는다
+    expect(first.body!.memo.facts).toEqual(['사귄 지 100일']);
+    expect(got.body!.room.memo.facts).toEqual(['사귄 지 100일']);
+    expect(JSON.stringify(first.body)).not.toContain('"focus"');
   });
 
   it('DB 에는 본문·메모가 평문으로 남지 않는다', async () => {

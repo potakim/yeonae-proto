@@ -96,3 +96,14 @@ node --env-file=.env.local dist-server/main.mjs
 
 1. 이미지 빌드 → `node migrate-cli.mjs` 를 먼저 한 번 실행 → 서버 교체.
 2. 마이그레이션 파일은 `infra/migrations/NNNN_이름.sql` 로 추가한다. 이미 적용한 파일은 고치지 않는다.
+
+## 화면도 이 서버에서 (검토용)
+
+- 이미지에 화면 빌드 결과가 함께 들어 있고(`WEB_DIR=/app/web`), 서버가 `/` 아래로 내준다. 화면 주소(`/chat/…` 등)는 `index.html` 로, `/api`·`/v1` 은 그대로 API 로 간다.
+- 출시용 화면은 여기가 아니라 토스 콘솔에 올린다. 이 주소는 기획 검토용이다.
+- 화면은 처음 열릴 때 `/healthz` 를 보고 서버 저장을 쓸 수 있는지 정한다(`storage: true`). 접근 코드가 걸려 있으면 코드를 한 번 묻는다.
+- 서버에 저장하는 것: 상담 캐릭터 4명(기훈·고은·성현·소영)의 새 상담. 서화·타로, 상대, 저장된 분석은 아직 이 기기에만 있다.
+- 이 기기에 남는 것: 이용자 토큰(`yeonae.actor.v1`), 화면용 상담 사본, 쓰던 글, 답을 받기 전의 보낸 말과 요청 ID(`yeonae.outbox.v1`).
+- Vercel 미리보기처럼 `/healthz` 가 없는 곳에서는 예전과 똑같이 전부 이 기기에만 저장한다.
+
+`/v1` 추가분: `GET /v1/ping`(접근 코드 확인), `POST /v1/rooms` 의 `memo`·`topic`, `PATCH /v1/rooms/:id` 의 `memo`(기억 지우기), 메시지 전송의 `seenParts`(연속 말풍선을 본 개수), 응답의 `memo`·`episodes`.

@@ -6,6 +6,5 @@ dist-server
 .env*
 !.env.example
 docs
-public
 verify
 **/.env

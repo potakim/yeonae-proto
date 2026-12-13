@@ -40,6 +40,31 @@ export interface Session {
   pinned?: boolean;
   createdAt: number;
   updatedAt: number;
+  /** 서버에 저장되는 상담 (sessions/remote.ts). 이 기기의 값은 화면용 사본이다 */
+  remote?: boolean;
+  /** 서버에 방을 아직 만들지 못했다 (오프라인 등). 다음 전송 때 다시 만든다 */
+  remoteSync?: 'pending';
+  /** 이 사본이 반영한 서버 쪽 마지막 변경 시각. 서버 값과 다르면 다시 받아 온다 */
+  remoteUpdatedAt?: string;
+}
+
+/** 서버 저장 방식으로 답을 받을 때 넘기는 값 */
+export interface RemoteReplyArgs {
+  content: string;
+  topic?: string;
+  /** 직전 답의 연속 말풍선 중 화면에 보인 개수 (다 뜨기 전에 보냈을 때만) */
+  seenParts?: number;
+  /** 성별·나이·말투. 토스 로그인 전까지만 화면이 보낸다 */
+  context: Record<string, unknown>;
+}
+/** /api/chat 응답과 같은 모양 */
+export interface RemoteReply {
+  reply: string;
+  silent?: boolean;
+  card: string;
+  memo: ChatMemo | null;
+  safety: { category: string; help?: unknown } | null;
+  episodes?: NonNullable<Session['episodes']>;
 }
 
 export interface Partner {
@@ -82,6 +107,9 @@ export interface SessionStore {
 
   clearAll(): void;
   subscribe(fn: () => void): () => void;
+
+  /** 서버에 저장되는 상담이면 서버 저장 방식으로 답을 받는다. 이 기기에만 있는 상담이면 null (기존 /api/chat 사용) */
+  remoteReply?(sessionId: string, args: RemoteReplyArgs): Promise<RemoteReply> | null;
 }
 
 export const ANALYSIS_LABEL: Record<AnalysisType, string> = {
@@ -103,14 +131,14 @@ interface Blob {
   analyses: SavedAnalysis[];
 }
 
-const uid = () => (typeof globalThis.crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+export const uid = () => (typeof globalThis.crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
 
-type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export class LocalSessionStore implements SessionStore {
-  private blob: Blob;
-  private subs = new Set<() => void>();
-  private storage: StorageLike | null;
+  protected blob: Blob;
+  protected subs = new Set<() => void>();
+  protected storage: StorageLike | null;
   constructor(storage: StorageLike | null = typeof localStorage === 'undefined' ? null : localStorage) {
     this.storage = storage;
     this.blob = this.read();
@@ -124,7 +152,7 @@ export class LocalSessionStore implements SessionStore {
     }
     return { sessions: [], partners: [], analyses: [], drafts: {} };
   }
-  private write(notify = true) {
+  protected write(notify = true) {
     try {
       this.storage?.setItem(KEY, JSON.stringify(this.blob));
     } catch {

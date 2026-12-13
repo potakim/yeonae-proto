@@ -9,7 +9,7 @@
 import { and, asc, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { handleChat } from '../../api/chat.js';
-import { CARDS, MAX_CHARS, MAX_TURNS, sanitizeMemo, type ChatMemo } from '../../src/lib/ai/chat.js';
+import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type ChatMemo } from '../../src/lib/ai/chat.js';
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
@@ -80,11 +80,19 @@ export function createV1(options: V1Options) {
     pinned: r.pinned,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
-    ...(withDraft ? { draft: r.draftEnc ? open(keyring, r.draftEnc, aad.draft(r.id)) : '' } : {}),
+    ...(withDraft
+      ? {
+          draft: r.draftEnc ? open(keyring, r.draftEnc, aad.draft(r.id)) : '',
+          topic: r.topicEnc ? open(keyring, r.topicEnc, aad.topic(r.id)) : null,
+          // 메모는 사용자가 말한 사실의 요약이다. 본인에게만 돌려준다 (화면의 '기억 지우기'·이어서 상담에 쓰인다)
+          memo: r.memoEnc ? openJson<ChatMemo>(keyring, r.memoEnc, aad.memo(r.id)) : null,
+          episodes: r.episodes,
+        }
+      : {}),
   });
 
   const messageDto = (m: MessageRow) => {
-    const { card, safety, evidence } = m.meta as { card?: string; safety?: unknown; evidence?: unknown };
+    const { card, safety, evidence, noReply } = m.meta as { card?: string; safety?: unknown; evidence?: unknown; noReply?: boolean };
     return {
       id: m.id,
       seq: m.seq,
@@ -93,6 +101,7 @@ export function createV1(options: V1Options) {
       ...(card && card !== 'none' ? { card } : {}),
       ...(safety ? { safety } : {}),
       ...(evidence ? { evidence } : {}),
+      ...(noReply ? { noReply: true } : {}),
       createdAt: m.createdAt.toISOString(),
     };
   };
@@ -117,6 +126,9 @@ export function createV1(options: V1Options) {
     await db.insert(actors).values({ id, kind: 'anon', tokenHash: hash, createdAt: t, lastSeenAt: t });
     return c.json({ actorId: id, token }, 201);
   });
+
+  // 접근 코드가 맞는지만 확인하는 주소 (이용자 토큰 없이). 화면이 처음 열릴 때 쓴다
+  v1.get('/ping', (c) => c.body(null, 204));
 
   v1.use('*', async (c, next) => {
     const header = c.req.header('authorization') ?? '';
@@ -166,12 +178,26 @@ export function createV1(options: V1Options) {
       if (!parent) return fail(c, 400, 'parentId 가 내 대화방이 아니에요.');
       parentId = parent.id;
     }
+    const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 80) : '';
     const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(rooms).where(eq(rooms.actorId, actorId));
     if (count >= MAX_ROOMS) return fail(c, 409, '대화방이 너무 많아요. 쓰지 않는 방을 지운 뒤 다시 만들어 주세요.', 'room_limit');
     const t = now();
     const created = await db
       .insert(rooms)
-      .values({ id, actorId, character: body.character, kind, origin, parentId, titleEnc: seal(keyring, title, aad.title(id)), createdAt: t, updatedAt: t })
+      .values({
+        id,
+        actorId,
+        character: body.character,
+        kind,
+        origin,
+        parentId,
+        titleEnc: seal(keyring, title, aad.title(id)),
+        // 이어서 하는 상담·상대별 상담은 화면이 만든 요약 메모를 가지고 시작한다
+        ...(body.memo !== undefined && body.memo !== null ? { memoEnc: sealJson(keyring, sanitizeMemo(body.memo), aad.memo(id)) } : {}),
+        ...(topic ? { topicEnc: seal(keyring, topic, aad.topic(id)) } : {}),
+        createdAt: t,
+        updatedAt: t,
+      })
       .onConflictDoNothing()
       .returning();
     if (created.length) return c.json({ room: roomDto(created[0], true) }, 201);
@@ -207,6 +233,8 @@ export function createV1(options: V1Options) {
       if (typeof body.draft !== 'string' || body.draft.length > MAX_DRAFT) return fail(c, 400, 'draft 값이 올바르지 않아요.');
       patch.draftEnc = body.draft ? seal(keyring, body.draft, aad.draft(room.id)) : null;
     }
+    // 기억 지우기: 메모를 비운 값으로 덮어쓴다
+    if (body.memo !== undefined) patch.memoEnc = sealJson(keyring, sanitizeMemo(body.memo), aad.memo(room.id));
     if (!Object.keys(patch).length) return fail(c, 400, '바꿀 값이 없어요.');
     const [updated] = await db.update(rooms).set(patch).where(eq(rooms.id, room.id)).returning();
     if (!updated) return fail(c, 404, '없는 대화방이에요.');
@@ -235,7 +263,16 @@ export function createV1(options: V1Options) {
     if (!prev || prev.actorId !== actorId || prev.roomId !== roomId || prev.kind !== 'chat') return fail(c, 409, '다른 요청에 이미 쓰인 requestId 예요.', 'request_id_conflict');
     if (prev.status === 'succeeded') {
       const result = (prev.result ?? {}) as { silent?: boolean };
-      return c.json({ requestId: id, status: 'succeeded', replayed: true, silent: !!result.silent, messages: await messagesOf(id) });
+      const [now_] = await db.select().from(rooms).where(eq(rooms.id, roomId));
+      return c.json({
+        requestId: id,
+        status: 'succeeded',
+        replayed: true,
+        silent: !!result.silent,
+        messages: await messagesOf(id),
+        memo: now_?.memoEnc ? openJson<ChatMemo>(keyring, now_.memoEnc, aad.memo(roomId)) : null,
+        episodes: now_?.episodes ?? {},
+      });
     }
     if (prev.status === 'accepted' && t.getTime() - prev.createdAt.getTime() < STALE_MS) return fail(c, 409, '아직 답을 만들고 있어요.', 'processing');
     // 실패했거나 너무 오래 끝나지 않은 요청: 같은 ID 로 다시 받는다 (동시에 두 번 들어와도 하나만 통과)
@@ -280,7 +317,18 @@ export function createV1(options: V1Options) {
       const recent = (await db.select().from(messages).where(eq(messages.roomId, room.id)).orderBy(desc(messages.seq)).limit(MAX_TURNS)).reverse();
       const history = recent
         .filter((m) => m.sender === 'user' || m.sender === 'character')
-        .map((m) => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: open(keyring, m.contentEnc, aad.content(m.id)) }));
+        .map((m) => ({ id: m.id, role: m.sender === 'user' ? 'user' : 'assistant', content: open(keyring, m.contentEnc, aad.content(m.id)) }));
+      // 연속 말풍선이 다 뜨기 전에 다음 말을 보냈으면, 화면에 보인 말풍선까지만 대화에 남긴다 (노션 IA 2026-11-27)
+      let trimmed: { id: string; content: string } | null = null;
+      const lastTurn = history[history.length - 1];
+      const seen = Number.isInteger(body.seenParts) ? (body.seenParts as number) : 0;
+      if (seen >= 1 && lastTurn?.role === 'assistant') {
+        const parts = splitTalk(lastTurn.content);
+        if (parts.length > 1 && seen < parts.length) {
+          lastTurn.content = parts.slice(0, seen).join(`\n${TALK_SPLIT}\n`);
+          trimmed = { id: lastTurn.id, content: lastTurn.content };
+        }
+      }
       const cards = await db
         .selectDistinct({ card: sql<string | null>`${messages.meta}->>'card'` })
         .from(messages)
@@ -295,11 +343,11 @@ export function createV1(options: V1Options) {
         speech: ctx.speech,
         profile: ctx.profile,
         character: room.character,
-        messages: [...history, { role: 'user', content }],
+        messages: [...history.map(({ role, content: text }) => ({ role, content: text })), { role: 'user', content }],
         memo,
         shownCards: cards.map((r) => r.card).filter((card) => !!card && card !== 'none'),
         episodes: room.episodes,
-        ...(first ? { topic: body.topic, episodeId: body.episodeId } : {}),
+        ...(first ? { topic: body.topic ?? (room.topicEnc ? open(keyring, room.topicEnc, aad.topic(room.id)) : undefined), episodeId: body.episodeId } : {}),
       };
       const headers = new Headers({ 'content-type': 'application/json' });
       for (const name of ['x-access-code', 'x-forwarded-for', 'x-real-ip']) {
@@ -316,6 +364,8 @@ export function createV1(options: V1Options) {
       const silent = !!out.silent || !reply;
       const card = CARDS.find((k) => k === out.card) ?? 'none';
       const topic = first && typeof body.topic === 'string' && body.topic.length <= 80 ? body.topic.trim() : '';
+      const nextMemo = sanitizeMemo(out.memo ?? memo);
+      const nextEpisodes = out.episodes && typeof out.episodes === 'object' ? out.episodes : room.episodes;
 
       const saved = await db.transaction(async (tx) => {
         const [locked] = await tx.select({ nextSeq: rooms.nextSeq }).from(rooms).where(eq(rooms.id, room.id)).for('update');
@@ -323,19 +373,20 @@ export function createV1(options: V1Options) {
         const t = now();
         const rows: (typeof messages.$inferInsert)[] = [];
         const userId = crypto.randomUUID();
-        rows.push({ id: userId, roomId: room.id, seq: locked.nextSeq, sender: 'user', contentEnc: seal(keyring, content, aad.content(userId)), meta: {}, requestId, createdAt: t });
+        rows.push({ id: userId, roomId: room.id, seq: locked.nextSeq, sender: 'user', contentEnc: seal(keyring, content, aad.content(userId)), meta: silent ? { noReply: true } : {}, requestId, createdAt: t });
         if (!silent) {
           const replyId = crypto.randomUUID();
           const meta = { card, ...(out.safety ? { safety: out.safety } : {}), model: out.meta?.model ?? null, promptVersion: out.meta?.promptVersion ?? null };
           rows.push({ id: replyId, roomId: room.id, seq: locked.nextSeq + 1, sender: 'character', contentEnc: seal(keyring, reply, aad.content(replyId)), meta, requestId, createdAt: t });
         }
+        if (trimmed) await tx.update(messages).set({ contentEnc: seal(keyring, trimmed.content, aad.content(trimmed.id)) }).where(and(eq(messages.id, trimmed.id), eq(messages.roomId, room.id)));
         const inserted = await tx.insert(messages).values(rows).returning();
         await tx
           .update(rooms)
           .set({
             nextSeq: locked.nextSeq + rows.length,
             updatedAt: t,
-            memoEnc: sealJson(keyring, sanitizeMemo(out.memo ?? memo), aad.memo(room.id)),
+            memoEnc: sealJson(keyring, nextMemo, aad.memo(room.id)),
             ...(out.episodes && typeof out.episodes === 'object' ? { episodes: out.episodes } : {}),
             ...(topic ? { topicEnc: seal(keyring, topic, aad.topic(room.id)) } : {}),
           })
@@ -353,7 +404,7 @@ export function createV1(options: V1Options) {
         await finish(requestId, attempt, 'room_deleted');
         return fail(c, 404, '없는 대화방이에요.');
       }
-      return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto) });
+      return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto), memo: nextMemo, episodes: nextEpisodes });
     } catch (error) {
       if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
       await finish(requestId, attempt, 'exception').catch(() => {});

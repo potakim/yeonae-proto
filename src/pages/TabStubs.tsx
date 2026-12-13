@@ -114,7 +114,7 @@ export function MyTab() {
         <button
           className="btn-text danger"
           onClick={() => {
-            if (window.confirm('이 기기의 상담·상대·분석 데이터를 모두 삭제할까요?')) store.clearAll();
+            if (window.confirm(sessions.some((x) => x.remote) ? '이 기기와 서버에 저장된 상담·상대·분석 데이터를 모두 삭제할까요? 되돌릴 수 없어요.' : '이 기기의 상담·상대·분석 데이터를 모두 삭제할까요?')) store.clearAll();
           }}
         >
           모든 데이터 삭제

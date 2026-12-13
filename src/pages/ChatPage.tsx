@@ -195,21 +195,31 @@ export default function ChatPage({
       const seen = Math.max(1, stagedShown.current);
       if (parts.length > 1 && seen < parts.length) base = msgs.map((m, i) => (i === stagedAt ? { ...m, content: parts.slice(0, seen).join(`\n${TALK_SPLIT}\n`) } : m));
     }
+    // 서버에 저장되는 상담: 직전 답을 어디까지 봤는지 알려 주면 서버가 같은 자리에서 자른다
+    const seenParts = base !== msgs ? Math.max(1, stagedShown.current) : undefined;
     setStagedAt(null);
     const next: Msg[] = [...base, { role: 'user', content: text }];
     setMsgs(next);
     // 보낸 메시지는 답을 기다리지 않고 바로 저장한다. 답이 오기 전에 새로고침해도 문장이 남고, 한 번만 남는다 (9차 리뷰 19)
     persist(next, typed, userTurnsBefore);
-    await requestReply(next, typed, userTurnsBefore);
+    await requestReply(next, typed, userTurnsBefore, seenParts);
   };
 
   /** 마지막 사용자 메시지에 대한 답을 받는다. 다시 받을 때도 사용자 메시지는 늘지 않는다 */
-  const requestReply = async (next: Msg[], typed: string, userTurnsBefore: number) => {
+  const requestReply = async (next: Msg[], typed: string, userTurnsBefore: number, seenParts?: number) => {
     setLoading(true);
     setError(null);
     try {
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      const r = await postApi<{ reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> }>('/api/chat', {
+      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> };
+      // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다
+      const remote = store.remoteReply?.(session.id, {
+        content: next[next.length - 1].content,
+        ...(session.topic && userTurnsBefore === 0 ? { topic: session.topic } : {}),
+        ...(seenParts ? { seenParts } : {}),
+        context: { hub, userAge: age, profile, ...speechParam(loadSpeech()) },
+      });
+      const r = remote ? ((await remote) as ChatRes) : await postApi<ChatRes>('/api/chat', {
         hub,
         userAge: age,
         character: persona.id,
@@ -285,15 +295,15 @@ export default function ChatPage({
         <dl className="keep-note">
           <div>
             <dt>대화 원문</dt>
-            <dd>이 기기에만 저장돼요</dd>
+            <dd>{session.remote ? '서버에 암호화해서 저장돼요' : '이 기기에만 저장돼요'}</dd>
           </div>
           <div>
-            <dt>기억 요약·쓰던 글</dt>
-            <dd>이 기기에만 저장돼요</dd>
+            <dt>{session.remote ? '기억 요약' : '기억 요약·쓰던 글'}</dt>
+            <dd>{session.remote ? '서버에 암호화해서 저장돼요' : '이 기기에만 저장돼요'}</dd>
           </div>
         </dl>
       )}
-      {msgs.length > 0 && <p className="hint center">대화는 이 기기에만 저장돼요.</p>}
+      {msgs.length > 0 && <p className="hint center">{session.remote ? '대화는 서버에 암호화해서 저장돼요.' : '대화는 이 기기에만 저장돼요.'}</p>}
       <div className="chat-list">
         <Bubble who={who} text={greet} />
         {msgs.map((m, i) =>

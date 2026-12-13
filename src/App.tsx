@@ -25,9 +25,9 @@ import { loadProfile, saveProfile } from './lib/profile-store';
 export type Screen = 'home' | 'saju' | 'personality' | 'chat' | 'compat' | 'kakao' | 'detective';
 export type HubCharacter = '형' | '언니';
 
-export default function App() {
+export default function App({ store }: { store?: SessionStore }) {
   return (
-    <SessionProvider>
+    <SessionProvider store={store}>
       <Shell />
     </SessionProvider>
   );
