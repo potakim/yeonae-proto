@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PERSONAS, TAROT_CARDS, isPersonaId, personaBlock, personaName, pick, validAge } from '../ai/personas';
-import { CHARACTERS, visibleFor, nameOf, byId } from '../../data/characters';
+import { CHARACTERS, COUNSELOR_MAIN, COUNSELOR_MORE, SECTIONS, visibleCharacters, hubOf, nameOf, byId } from '../../data/characters';
 
 describe('페르소나 · 캐릭터 데이터', () => {
   it('모든 페르소나는 원칙·예시·인사·형식을 갖고 사용자 설정별 프롬프트 블록에 들어간다', () => {
@@ -183,25 +183,23 @@ describe('페르소나 · 캐릭터 데이터', () => {
     for (const c of CHARACTERS.filter((c) => c.screen === 'chat')) expect(c.persona && isPersonaId(c.persona)).toBe(true);
   });
 
-  it('네 상담 캐릭터는 남녀 모두에게 보이고 성별 허브가 맨 위, 소개 캐릭터는 플래그 OFF 면 안 보인다', () => {
-    const m = visibleFor('형', false).map((c) => c.id);
-    const f = visibleFor('언니', false).map((c) => c.id);
-    for (const id of ['hub-m', 'hub-f', 'soeun', 'seonghyun']) {
-      expect(m).toContain(id);
-      expect(f).toContain(id);
-    }
-    expect(m[0]).toBe('hub-m');
-    expect(f[0]).toBe('hub-f');
-    expect(m).not.toContain('jihyun');
-    expect(visibleFor('언니', true).map((c) => c.id)).toContain('jihyun');
-    expect(nameOf(byId('jihyun')!, '언니')).toBe('지현언니');
+  it('홈에는 최종기획안의 8명만 보이고, 성별에 따라 순서가 바뀌지 않는다 (2026-12-13)', () => {
+    const ids = visibleCharacters().map((c) => c.id);
+    expect(ids.sort()).toEqual(['detective', 'hub-f', 'hub-m', 'saju-master', 'seonghyun', 'soeun', 'tarot', 'teacher'].sort());
+    expect([...COUNSELOR_MAIN, ...COUNSELOR_MORE]).toEqual(['hub-f', 'seonghyun', 'hub-m', 'soeun']);
+    expect(SECTIONS.map((x) => x.title)).toEqual(['연애 상담', '연애사주', '카톡 분석', '연애 성향', '연애타로']);
+    // 표시 이름 (노션 3.6.1)
+    expect(['saju-master', 'detective', 'teacher', 'tarot'].map((id) => nameOf(byId(id)!, null))).toEqual(['무당 서화', '진실우 탐정', '이해인 선생님', '타로마스터 아르카']);
+    // 성별을 모르면 김고은이 기본 상담사, 남성으로 확인됐을 때만 최기훈
+    expect([hubOf(null).id, hubOf('언니').id, hubOf('형').id]).toEqual(['hub-f', 'hub-f', 'hub-m']);
+    expect(nameOf(byId('hub-m')!, null)).toBe('최기훈');
     expect(nameOf(byId('hub-m')!, '언니')).toBe('최기훈');
     expect(nameOf(byId('hub-f')!, '형')).toBe('김고은');
     expect(nameOf(byId('soeun')!, '언니')).toBe('박소영');
     expect(nameOf(byId('seonghyun')!, '형')).toBe('이성현');
     // 프로필 태그에 고정 나이가 없다
     for (const id of ['hub-m', 'hub-f', 'soeun', 'seonghyun']) expect(byId(id)!.tagline).not.toMatch(/\d+세/);
-    expect(nameOf(byId('saju-master')!, '형')).toBe('서화');
+    expect(nameOf(byId('saju-master')!, '형')).toBe('무당 서화'); // 화면 표시 이름. 프롬프트 안의 이름(서화)은 그대로다
   });
 
   it('타로 덱은 메이저 아르카나 22장 (추첨은 서버 — tarot.test.ts)', () => {
@@ -280,13 +278,13 @@ describe('채팅 프롬프트 — 캐릭터별 형식·범위·사용자 설정'
 });
 
 describe('탐정 캐릭터', () => {
-  it('카톡 분석 섹션에 여사친과 함께 보이고, 전용 화면으로 간다', () => {
+  it('카톡 분석 섹션에 보이고 전용 화면으로 간다. 여사친은 홈에서 내렸다', () => {
     const d = byId('detective')!;
     expect(d.category).toBe('kakao');
     expect(d.screen).toBe('detective');
     expect(byId('yeosachin')!.screen).toBe('kakao'); // 여사친은 그대로
-    const ids = visibleFor('형', false).map((c) => c.id);
+    const ids = visibleCharacters().map((c) => c.id);
     expect(ids).toContain('detective');
-    expect(ids).toContain('yeosachin');
+    expect(ids).not.toContain('yeosachin');
   });
 });

@@ -1,28 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_MEMO, chatSystem, helpFor } from '../ai/chat';
+import { EMPTY_MEMO, chatSystem, safetyNote } from '../ai/chat';
 import { PARTNER_BIRTH_UNKNOWN, sajuSection } from '../ai/saju-chat';
 import { PERSONAS } from '../ai/personas';
 import { handleChat } from '../../../api/chat';
 
-describe('10차 서화 2 — 도움 카드는 사용자가 말한 상황에 맞는 항목만', () => {
-  const lines = (t: string) => helpFor('violence_victim', t)!.lines.join(' | ');
+describe('10차 서화 2 — 안내 문장은 사용자가 말한 상황에 맞는 것만 (2026-12-10부터 카드가 아니라 말풍선 글)', () => {
+  const note = (t: string) => safetyNote('violence_victim', 'polite', t);
   it('평가 불이익을 암시하는 상사: 노동 상담은 있고 디지털 성범죄 항목은 없다', () => {
-    const l = lines('약속을 거절했더니 팀장이 이번 평가 기대하지 말래요');
+    const l = note('약속을 거절했더니 팀장이 이번 평가 기대하지 말래요');
     expect(l).toContain('112');
     expect(l).toContain('1366');
     expect(l).toContain('고용노동부 고객상담센터 1350');
     expect(l).not.toContain('디지털 성범죄');
   });
   it('촬영물 협박: 디지털 성범죄 지원이 있고 노동 상담은 없다', () => {
-    const l = lines('헤어지자고 하니까 같이 찍은 영상을 유포하겠다고 협박해요');
+    const l = note('헤어지자고 하니까 같이 찍은 영상을 유포하겠다고 협박해요');
     expect(l).toContain('디지털성범죄피해자지원센터');
     expect(l).not.toContain('1350');
   });
-  it('둘 다 아니면 기본 두 줄, 다른 분류는 그대로', () => {
-    expect(helpFor('violence_victim', '남자친구가 화나면 물건을 던져요')!.lines).toHaveLength(2);
-    expect(helpFor('violence_victim')!.lines).toHaveLength(2);
-    expect(helpFor('crisis', '팀장')!.lines.join()).toContain('109');
-    expect(helpFor('normal', '팀장')).toBeNull();
+  it('둘 다 아니면 기본 문장만, 다른 분류는 그대로, 말투는 캐릭터에 맞춘다', () => {
+    expect(note('남자친구가 화나면 물건을 던져요')).toBe(safetyNote('violence_victim', 'polite'));
+    expect(safetyNote('crisis', 'polite', '팀장')).toContain('109');
+    expect(safetyNote('crisis', 'polite', '팀장')).not.toContain('1350');
+    expect(safetyNote('normal', 'polite', '팀장')).toBe('');
+    expect(safetyNote('harmful_request', 'casual')).toBe('');
+    expect(safetyNote('crisis', 'casual')).toContain('바로 연락해.');
+    expect(safetyNote('crisis', 'polite')).toContain('바로 연락해 주세요.');
   });
   it('공통 규칙: 짧은 거절 문장과 기록·상담 경로, 사주를 압박의 원인으로 풀지 않기', () => {
     const sys = chatSystem('언니', {}, EMPTY_MEMO, [], 2, PERSONAS.seohwa, 25, 'SAJU');

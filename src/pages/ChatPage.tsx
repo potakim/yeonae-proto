@@ -2,7 +2,7 @@ import { Icon } from '../components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
-import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo, type Help } from '../lib/ai/chat';
+import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo } from '../lib/ai/chat';
 import { useSessionStore } from '../lib/sessions/context';
 import { titleFrom, type Session } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
@@ -15,6 +15,7 @@ import { Avatar } from '../components/CharacterRow';
 import type { Evidence } from '../lib/ai/saju-chat';
 import type { SajuInput } from '../lib/saju';
 import { loadSpeech, speechParam } from '../lib/speech';
+import { counselChips } from '../data/counsel-chips';
 
 interface Msg {
   role: 'user' | 'assistant';
@@ -22,8 +23,6 @@ interface Msg {
   card?: Card;
   /** 예전 기록의 고정 안전 문구 표시용 */
   safety?: boolean;
-  /** 서버가 위험 종류에 맞춰 붙인 도움 안내 */
-  help?: Help | null;
   /** 타로: 이 질문에 서버가 뽑아 준 카드 (카드 그림·이름·방향은 이 값으로만 그린다) */
   tarot?: TarotDraw;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
@@ -37,8 +36,8 @@ interface Msg {
 const EL_CLASS: Record<string, string> = { 목: 'el-wood', 화: 'el-fire', 토: 'el-earth', 금: 'el-metal', 수: 'el-water' };
 
 type TarotStatus = 'reading' | 'need_question' | 'out_of_scope' | 'safety';
-type DrawRes = { status: 'draw'; token: string; question: string } | { status: 'need_question' | 'safety'; question: string; reply: string; help?: Help | null };
-type ReadRes = { status: TarotStatus; reply: string; card?: TarotDraw; help?: Help | null };
+type DrawRes = { status: 'draw'; token: string; question: string } | { status: 'need_question' | 'safety'; question: string; reply: string };
+type ReadRes = { status: TarotStatus; reply: string; card?: TarotDraw };
 /** 지난 회차 기록 — 서버가 다시 정규화하고, 카드는 "지난 카드" 한 줄로만 쓴다 */
 const tarotHistory = (list: Msg[]) => list.map(({ role, content, tarot }) => ({ role, content, ...(tarot ? { tarot: { index: tarot.index, reversed: tarot.reversed } } : {}) }));
 
@@ -100,6 +99,10 @@ export default function ChatPage({
   };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 일반 상담사 4명: 첫 말을 보내기 전에 고민 칩 3개를 보여 준다. 누르면 입력창에 문구만 채운다 (전송은 사용자가 한다).
+  // 이 상담사와 예전에 이야기한 적이 있으면 재방문용 일반 칩을 쓴다 (맥락 맞춤 칩은 상담 기억 기능이 들어온 뒤)
+  const [chips] = useState(() => counselChips(persona.id, store.listSessions(character.id).some((s) => s.id !== session.id && s.messages.some((m) => m.role === 'user'))));
+  const noUserYet = msgs.filter((m) => m.role === 'user').length === 0;
   const endRef = useRef<HTMLDivElement>(null);
   // 방금 도착한 타로 해석 — 말풍선을 하나씩 순서대로 보여 준다 (6차 리뷰). 기록에서 다시 열 때는 한 번에 보인다
   const [stagedAt, setStagedAt] = useState<number | null>(null);
@@ -144,7 +147,7 @@ export default function ChatPage({
         setPendingTarot({ token: r.token, question: r.question });
         return;
       }
-      const all: Msg[] = [...msgs, { role: 'user', content: r.question, voided: true }, { role: 'assistant', content: r.reply, help: r.help ?? null }];
+      const all: Msg[] = [...msgs, { role: 'user', content: r.question, voided: true }, { role: 'assistant', content: r.reply }];
       setMsgs(all);
       persist(all, r.question, msgs.filter((m) => m.role === 'user').length);
     } catch (e) {
@@ -165,7 +168,7 @@ export default function ChatPage({
       const mine = base[base.length - 1];
       // reading 이 아니면 이 회차의 카드는 무효 — 말풍선에서 카드를 지운다
       const user: Msg = r.status === 'reading' ? mine : { role: 'user', content: mine.content, voided: true };
-      const all: Msg[] = [...base.slice(0, -1), user, { role: 'assistant', content: r.reply, help: r.help ?? null }];
+      const all: Msg[] = [...base.slice(0, -1), user, { role: 'assistant', content: r.reply }];
       if (r.status === 'reading') setStagedAt(all.length - 1);
       setMsgs(all);
       persist(all, mine.content, base.filter((m) => m.role === 'user').length - 1);
@@ -211,7 +214,7 @@ export default function ChatPage({
     setError(null);
     try {
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string; help?: Help | null } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> };
+      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> };
       // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다
       const remote = store.remoteReply?.(session.id, {
         content: next[next.length - 1].content,
@@ -240,7 +243,7 @@ export default function ChatPage({
         persist(quiet, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
         return;
       }
-      const all: Msg[] = [...next, { role: 'assistant', content: r.reply, card: r.card, help: r.safety?.help ?? null, ...(r.evidence?.length ? { evidence: r.evidence } : {}) }];
+      const all: Msg[] = [...next, { role: 'assistant', content: r.reply, card: r.card, ...(r.evidence?.length ? { evidence: r.evidence } : {}) }];
       // 연속 말풍선([[톡]])은 하나씩 순서대로 띄운다. 위기 응답은 한 번에 보여 준다
       if (!r.safety && splitTalk(r.reply).length > 1) {
         stagedShown.current = 1;
@@ -280,7 +283,13 @@ export default function ChatPage({
           <strong>{who}</strong>
           <span>{session.title === '새 상담' ? character.tagline : session.title}</span>
         </div>
-        <button className="icon-btn" onClick={() => setSidebar(true)} aria-label="상담 목록">
+        {/* 첫 말을 보내기 전에는 상담사를 다시 고를 수 있다 (노션 최종기획안 4.2) */}
+        {chips.length > 0 && noUserYet && (
+          <button className="btn-text repick" onClick={() => go('home')}>
+            다시 고르기
+          </button>
+        )}
+        <button className="icon-btn" onClick={() => setSidebar(true)} aria-label="더보기 · 대화방 목록">
           <Icon name="menu" size={20} />
         </button>
       </div>
@@ -316,7 +325,6 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
-              {m.help && <HelpCard help={m.help} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">
@@ -361,7 +369,16 @@ export default function ChatPage({
         <div ref={endRef} />
       </div>
       {error && <p className="error">{error}</p>}
-      {msgs.filter((m) => m.role === 'user').length === 0 && !pendingTarot && (
+      {chips.length > 0 && noUserYet && !loading && (
+        <div className="chip-row" aria-label="이런 고민으로 시작해 보세요">
+          {chips.map((t) => (
+            <button key={t} onClick={() => setInput(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {chips.length === 0 && noUserYet && !pendingTarot && (
         <div className="guide-row">
           <button className="btn-text" onClick={() => setGuide(true)}>
             이런 고민을 얘기해 보세요
@@ -459,20 +476,6 @@ function EvidenceCards({ items, onOpenSaju }: { items: Evidence[]; onOpenSaju?: 
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** 위험 종류에 맞는 도움 안내 — 캐릭터 답과 따로, 서버가 정한 연락처만 보여 준다 */
-function HelpCard({ help }: { help: Help }) {
-  return (
-    <div className="help-card" role="note">
-      <strong>{help.title}</strong>
-      <ul>
-        {help.lines.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import CompatPage from './pages/CompatPage';
 import KakaoPage from './pages/KakaoPage';
 import DetectivePage from './pages/DetectivePage';
 import CharacterProfile from './pages/CharacterProfile';
-import { IntroTab, MyTab, TalkTab } from './pages/TabStubs';
+import { MyTab, TalkTab } from './pages/TabStubs';
 import BottomTab, { type Tab } from './components/BottomTab';
 import { calculateSaju } from './lib/saju';
 import { clearBirth, loadBirth, saveBirth, type StoredBirth } from './lib/birth-store';
@@ -20,10 +20,10 @@ import { SessionProvider, useSessionStore } from './lib/sessions/context';
 import { memoForNew, type Session, type SessionStore } from './lib/sessions/store';
 import SessionSheet from './components/SessionSheet';
 import AnalysesSheet from './components/AnalysesSheet';
-import { loadProfile, saveProfile } from './lib/profile-store';
 
 export type Screen = 'home' | 'saju' | 'personality' | 'chat' | 'compat' | 'kakao' | 'detective';
-export type HubCharacter = '형' | '언니';
+/** 사용자 성별. 앱에서 묻지 않으므로 토스 로그인으로 확인되기 전에는 null 이다 (노션 최종기획안 1.1) */
+export type HubCharacter = '형' | '언니' | null;
 
 export default function App({ store }: { store?: SessionStore }) {
   return (
@@ -87,17 +87,11 @@ function Shell() {
   };
   // 성별·나이 — 프로토타입 임시 입력 (실서비스: 토스 로그인 정보로 서버가 정한다). 바꾸는 즉시 이 기기에 저장하고,
   // 새로고침해도 같은 값으로 즐겨찾기·추천을 그린다 (9차 리뷰 13). 나이가 비어 있으면 캐릭터가 나이를 지어내지 않는다
-  const [me, setMe] = useState(loadProfile);
-  const { hub, age } = me;
-  const update = (patch: Partial<typeof me>) =>
-    setMe((prev) => {
-      const next = { ...prev, ...patch };
-      saveProfile(next);
-      return next;
-    });
-  const setHub = (v: HubCharacter) => update({ hub: v });
-  const setAge = (v: number | null) => update({ age: v });
-  const favorites = useFavorites(hubOf(hub).id);
+  // 2026-12-13: 성별·나이 입력을 없앴다 (노션 최종기획안 1.1). 토스 로그인이 붙으면 서버가 확인한 값이 여기로 온다.
+  // 그 전까지는 둘 다 '확인되지 않음'이고, 캐릭터는 형·누나 같은 호칭과 나이를 넘겨짚지 않는다
+  const hub: HubCharacter = null;
+  const age: number | null = null;
+  const favorites = useFavorites();
   // 내 출생 정보 — 이 기기에만 저장 (서화 채팅·궁합에 재사용). 실서비스: 토스 로그인 정보 + 서버 저장
   const [birth, setBirthState] = useState<StoredBirth | null>(loadBirth);
   const mySaju = birth?.input ?? null;
@@ -270,9 +264,8 @@ function Shell() {
         </header>
       )}
       <main className={`content${inTabRoot ? ' tab-root' : ''}`}>
-        {screen === 'home' && tab === 'home' && <Home hub={hub} setHub={setHub} age={age} setAge={setAge} favorites={favorites} onOpen={openProfile} onResume={openSession} onTopic={(text) => startTopic(hubOf(hub), text)} onCapture={(c) => startWith(c, undefined, { shot: true })} />}
+        {screen === 'home' && tab === 'home' && <Home hub={hub} favorites={favorites} onOpen={openProfile} onResume={openSession} onTopic={(text) => startTopic(hubOf(hub), text)} />}
         {screen === 'home' && tab === 'talk' && <TalkTab hub={hub} onOpen={openProfile} onResume={openSession} />}
-        {screen === 'home' && tab === 'intro' && <IntroTab />}
         {screen === 'home' && tab === 'my' && <MyTab />}
         {screen === 'saju' && (
           <SeohwaPage

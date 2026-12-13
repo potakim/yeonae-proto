@@ -30,7 +30,12 @@ export function pick<T>(v: ByGender<T>, g: UserGender | null): T {
   const o = v as { male: T; female: T; unknown?: T };
   return g ? o[g] : (o.unknown ?? o.female);
 }
-export const genderOfHub = (hub: "형" | "언니"): UserGender => (hub === "언니" ? "female" : "male");
+/** 성별이 확인되지 않았으면(null) 성별도 null 이다. 넘겨짚지 않는다 (노션 최종기획안: 호칭 추정 금지) */
+export function genderOfHub(hub: "형" | "언니"): UserGender;
+export function genderOfHub(hub: "형" | "언니" | null): UserGender | null;
+export function genderOfHub(hub: "형" | "언니" | null): UserGender | null {
+  return hub === "언니" ? "female" : hub === "형" ? "male" : null;
+}
 
 export interface FewShot {
   user: string;

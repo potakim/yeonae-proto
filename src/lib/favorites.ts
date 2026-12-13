@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 
 // 즐겨찾기 (화면설계서 v0.2 §4.1). 프로토타입은 localStorage, 실서비스는 favorites 테이블.
 const KEY = 'yeonae.favorites';
-const DEFAULT: string[] | null = null; // 한 번도 고른 적 없으면 null → 홈이 성별 허브를 기본 즐겨찾기로 보여 준다
+const DEFAULT: string[] | null = null; // 한 번도 고른 적 없으면 null
 
 function read(): string[] | null {
   try {
@@ -13,14 +13,14 @@ function read(): string[] | null {
   }
 }
 
-/** defaultId: 아직 즐겨찾기를 건드린 적 없는 사용자에게 고정해 보여 줄 성별 허브 (기훈형/고은언니) */
-export function useFavorites(defaultId: string) {
+/** 처음에는 즐겨찾기가 비어 있다 (성별을 묻지 않으므로 기본으로 고정하는 상담사가 없다 — 노션 최종기획안 1.1) */
+export function useFavorites() {
   const [stored, setStored] = useState<string[] | null>(read);
-  const ids = stored ?? [defaultId];
+  const ids = stored ?? [];
   const toggle = useCallback(
     (id: string) => {
       setStored((prev) => {
-        const cur = prev ?? [defaultId];
+        const cur = prev ?? [];
         const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-5);
         try {
           localStorage.setItem(KEY, JSON.stringify(next));
@@ -30,7 +30,7 @@ export function useFavorites(defaultId: string) {
         return next;
       });
     },
-    [defaultId],
+    [],
   );
   return { ids, toggle, has: (id: string) => ids.includes(id) };
 }

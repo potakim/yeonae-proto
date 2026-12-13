@@ -17,9 +17,9 @@ import {
   CHAT_PROMPT_VERSION,
   MAX_CHARS,
   MAX_TURNS,
-  HELP,
   SAFE_REPLY,
-  helpFor,
+  safetyNote,
+  withSafetyNote,
   strongCrisis,
   chatSchema,
   chatSchemaV2,
@@ -55,9 +55,10 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   const body = await readJsonBody(request, env, 20_000);
   if (body instanceof Response) return body;
 
-  let hub: Hub = body.hub === '언니' ? '언니' : '형';
+  // 성별은 서비스가 확인한 값만 쓴다. 없으면 null (형·누나 같은 호칭을 넘겨짚지 않는다)
+  let hub: Hub = body.hub === '언니' ? '언니' : body.hub === '형' ? '형' : null;
   // 캐릭터 페르소나 (없으면 성별 허브). 프롬프트 버전 = chat + persona
-  const persona = PERSONAS[isPersonaId(body.character) ? body.character : hub === '언니' ? 'hub-f' : 'hub-m'];
+  const persona = PERSONAS[isPersonaId(body.character) ? body.character : hub === '형' ? 'hub-m' : 'hub-f'];
   // 타로는 카드 추첨·입력 격리·출력 검사가 필요해 전용 경로만 쓴다 (3차 리뷰 2026-11-16)
   if (persona.id === 'tarot') return json(400, { error: '타로는 /api/tarot 을 사용해요.' });
   const raw = body.messages as { role?: unknown; content?: unknown }[] | undefined;
@@ -100,7 +101,9 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
 
   // 안전망: 명백한 현재형 자해·자살 표현 (과거·부정·인용은 제외). 모델을 부르되, 못 부르면 고정 문구로 답한다.
   const strong = strongCrisis(last.content);
-  const fallback = () => json(200, { reply: SAFE_REPLY.crisis, card: 'none', memo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, meta: { model: null, promptVersion: version, character: persona.id } });
+  // 안내 문장의 말투: 반말 캐릭터(연상 상담사·서화)는 반말, 그 밖은 해요체
+  const tone = persona.ageRelation === 'older' || persona.id === 'seohwa' ? ('casual' as const) : ('polite' as const);
+  const fallback = () => json(200, { reply: withSafetyNote(SAFE_REPLY.crisis, safetyNote('crisis', 'polite')), card: 'none', memo, safety: { category: 'crisis', by: 'rule' }, meta: { model: null, promptVersion: version, character: persona.id } });
 
   // "답장하지 마" — 모델을 부르지 않고 아무 말도 보내지 않는다 (ver.2 conversation_closing.exceptions)
   if (v2Id && !strong && NO_REPLY.test(last.content)) {
@@ -187,13 +190,14 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   };
   const reply = typeof r.data.reply === 'string' ? r.data.reply.trim() : '';
 
-  // 성적인 요청만 고정 문구. 나머지 안전 상황은 모델이 캐릭터 말투로 차분하게 답하고, 서버가 종류에 맞는 도움 안내를 붙인다.
-  if (cat === 'sexual') return json(200, { reply: SAFE_REPLY.sexual, card: 'none', memo, safety: { category: cat, by: 'model', help: null }, meta });
+  // 성적인 요청만 고정 문구. 나머지 안전 상황은 모델이 캐릭터 말투로 차분하게 답하고, 서버가 종류에 맞는 안내 문장을 답 끝에 글로 붙인다 (도움 카드는 띄우지 않는다).
+  if (cat === 'sexual') return json(200, { reply: SAFE_REPLY.sexual, card: 'none', memo, safety: { category: cat, by: 'model' }, meta });
   if (cat !== 'normal') {
-    return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: cat, by: 'model', help: helpFor(cat, msgs.filter((m) => m.role === 'user').map((m) => m.content).join('\n')) }, ...epOut, meta });
+    const said = msgs.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
+    return json(200, { reply: withSafetyNote(reply || SAFE_REPLY.crisis, safetyNote(cat, reply ? tone : 'polite', said)), card: 'none', memo: nextMemo, safety: { category: cat, by: 'model' }, ...epOut, meta });
   }
-  // 모델은 normal 이라고 했지만 명백한 현재형 표현이 있었다 → 답은 그대로 두고 도움 안내만 붙인다
-  if (strong) return json(200, { reply: reply || SAFE_REPLY.crisis, card: 'none', memo: nextMemo, safety: { category: 'crisis', by: 'rule', help: HELP.crisis }, ...epOut, meta });
+  // 모델은 normal 이라고 했지만 명백한 현재형 표현이 있었다 → 답은 그대로 두고 안내 문장만 붙인다
+  if (strong) return json(200, { reply: withSafetyNote(reply || SAFE_REPLY.crisis, safetyNote('crisis', reply ? tone : 'polite')), card: 'none', memo: nextMemo, safety: { category: 'crisis', by: 'rule' }, ...epOut, meta });
 
   const proposed = CARDS.includes(r.data.card) ? r.data.card : 'none';
   // 상대 생일을 모른다고 했으면 궁합 카드는 내지 않는다 (양쪽 출생정보가 있어야 볼 수 있는 기능)

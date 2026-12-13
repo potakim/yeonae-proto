@@ -29,12 +29,13 @@ export default function ChatSidebar({
   const partnerAnalyses = current.partnerId ? analyses.filter((a) => a.partnerId === current.partnerId) : [];
 
   const rename = (s: Session) => {
-    const t = window.prompt('상담 이름', s.title);
+    const t = window.prompt('대화방 이름 수정', s.title);
     if (t && t.trim()) store.updateSession(s.id, { title: t.trim().slice(0, 30) });
     setMenuFor(null);
   };
   const remove = (s: Session) => {
-    if (!window.confirm('이 상담의 대화를 삭제할까요? 저장된 분석은 남아요.')) return;
+    // 문구는 노션 최종기획안 1.9.3 그대로
+    if (!window.confirm('대화방을 삭제하면 대화기록과 대화 노트가 모두 사라집니다. 정말 삭제하시겠습니까?')) return;
     store.deleteSession(s.id);
     setMenuFor(null);
     if (s.id === current.id) {

@@ -139,7 +139,7 @@ export default function CounselorProfile({ c, favorite, onToggleFavorite, onClos
           <span className="cp-id-text">
             <span className="cp-name">
               <strong>{c.name}</strong>
-              <em>AI 캐릭터</em>
+              <em>AI 캐릭터 · 가상 설정</em>
             </span>
             <span className="cp-tag">{c.tagline}</span>
           </span>

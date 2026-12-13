@@ -63,7 +63,7 @@ export interface RemoteReply {
   silent?: boolean;
   card: string;
   memo: ChatMemo | null;
-  safety: { category: string; help?: unknown } | null;
+  safety: { category: string } | null;
   episodes?: NonNullable<Session['episodes']>;
 }
 

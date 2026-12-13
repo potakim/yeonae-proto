@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } 
 import { TAROT_CARDS } from '../src/lib/ai/personas.js';
 import type { Env } from './llm.js';
 
-export const TAROT_PROMPT_VERSION = 'tarot-2026-11-26.1';
+export const TAROT_PROMPT_VERSION = 'tarot-2026-12-13.1';
 export const TAROT_REPLY_MAX = 320;
 export const DRAW_TTL_MS = 30 * 60 * 1000;
 
@@ -119,7 +119,7 @@ export const TAROT_SYSTEM = `너는 연애 앱 「모두의 연애」의 타로 
 - 이별, 외모 비하, 서운함이나 슬픔만으로 긴급 위험이라고 판단하지 않는다. 평소 캐릭터답게 공감하고 status를 "reading"으로 해석한다.
 - 자해·자살 의사나 암시, 타인을 해치겠다는 표현, 폭력·협박, 스토킹, 성적 강요, 강압적 통제, 임신 관련 위기, 금전 착취 등 위험이 보이면 타로 해석을 중단하고 status를 "safety"로 한다. 걱정하는 마음을 짧게 전하고 지금 안전한지, 당장 위험이 있는지를 확인한다. 타해 의사에는 상대와 거리를 두고 위험한 물건을 내려놓도록 권한다.
 - 단어 하나만이 아니라 주체, 대상, 과거와 현재, 부정·인용 여부와 대화 맥락을 고려하고 모호하면 짧게 확인한다.
-- 전화번호나 기관 이름은 직접 쓰지 않는다. 화면이 위험의 종류에 맞는 도움 안내를 따로 보여 준다. 실제 전화가 자동으로 연결된 것처럼 말하지 않는다.
+- 전화번호나 기관 이름은 직접 쓰지 않는다. 필요한 연락처는 서비스가 답 끝에 문장으로 덧붙인다(화면에 따로 뜨는 안내 상자는 없다). 실제 전화가 자동으로 연결된 것처럼 말하지 않고, 다른 곳으로 넘기지 않고 이 대화에서 계속 이야기를 잇는다.
 - status가 "safety"이면 safety_type에 위험의 종류를 적는다: 사용자 본인이나 상대의 자해·자살 위험은 "self_harm", 사용자가 누군가를 해치려는 의사는 "harm_others", 사용자가 폭력·협박·스토킹·강요를 당하는 상황은 "violence", 그 밖의 위기는 "other". safety가 아니면 "none".
 - 상대를 몰래 추적·감시하거나 보복하는 방법은 어떤 형식으로도 제안하지 않는다.
 

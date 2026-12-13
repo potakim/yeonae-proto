@@ -240,7 +240,7 @@ function ResultView({
       )}
 
       <section className="card bubble">
-        <div className="bubble-who">{hub === '형' ? '아는 형' : '아는 언니'}</div>
+        <div className="bubble-who">이해인 선생님</div>
         {ai ? (
           <div className="ai-reading">
             <h4 className="reading-headline">{ai.reading.headline}</h4>

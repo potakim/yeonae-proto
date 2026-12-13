@@ -2557,32 +2557,6 @@ input[type='file'] {
   text-align: center;
   color: var(--text);
 }
-.help-card {
-  align-self: flex-start;
-  max-width: 86%;
-  margin: 8px 0 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--warn-bg);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  font-size: 14px;
-  line-height: 1.6;
-}
-.help-card strong {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--text-2);
-}
-.help-card ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.help-card li::before {
-  content: '· ';
-}
-
 /* ── 탐정: 대화 기록 리포트 (2026-11-23) ── */
 .scope-list {
   display: grid;
@@ -3725,4 +3699,52 @@ input[type='file'] {
   text-align: left;
   font-size: 14px;
   line-height: 1.6;
+}
+
+/* ── 홈: 기능별 무료 범위(첫 방문), 다른 상담사 보기 (2026-12-13 최종기획안 반영) ── */
+.section-note {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft-pink, #ffe6f3);
+  color: var(--brand-pink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.counselor-more {
+  display: block;
+  width: 100%;
+  padding: 12px 20px 14px;
+  text-align: left;
+}
+.me-text span {
+  line-height: 1.45;
+}
+/* ── 상담방: 고민 칩 3개, 다시 고르기 ── */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 16px 8px;
+}
+.chip-row button {
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #e9e9ec);
+  background: var(--card);
+  font-size: 14px;
+  color: var(--text);
+}
+.chip-row button:active {
+  background: var(--section);
+}
+.chat-head .btn-text.repick {
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
 }

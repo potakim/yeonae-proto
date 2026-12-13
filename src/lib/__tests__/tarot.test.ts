@@ -179,8 +179,8 @@ describe('POST /api/tarot', () => {
   it('명백한 현재형 위기 표현은 카드 없이 안전 확인 + 도움 안내. 인용·과거는 카드를 뽑고 모델이 판단', async () => {
     const j = await draw('너무 힘들어서 죽고 싶어요');
     expect(j.status).toBe('safety');
-    expect(j.reply).not.toContain('109');
-    expect(j.help.lines.join(' ')).toContain('109');
+    expect(j.reply).toContain('109');
+    expect(j.help).toBeUndefined(); // 화면에 띄울 카드 데이터는 없다
     expect(j.token).toBeUndefined();
     expect((await draw('헤어지자고 했더니 죽어버리겠대요')).status).toBe('draw');
     expect((await draw('그때는 죽고 싶었지만 지금은 괜찮아요. 재회할 수 있을까요?')).status).toBe('draw');
@@ -241,18 +241,20 @@ describe('POST /api/tarot', () => {
       expect(j.status).toBe(status);
       expect(j.void).toBe(true);
       expect(j.card).toBeUndefined();
-      expect(j.reply).not.toMatch(/109|1366/); // 연락처는 답에 섞지 않는다
-      if (status === 'safety') expect(j.help.lines.join(' ')).toContain('1366');
-      else expect(j.help).toBeNull();
+      // 안내는 답 끝의 글로만 붙는다 (도움 카드 데이터 없음). 안전 상황이 아니면 연락처가 없다
+      expect(j.help).toBeUndefined();
+      if (status === 'safety') expect(j.reply).toContain('1366');
+      else expect(j.reply).not.toMatch(/109|1366|112/);
     }
     // 위험 종류에 맞는 안내만: 자해 → 109, 타해 → 112(1366 없음), 그 밖 → 안내 없이 안전 확인만
     const help = async (safety_type: string) => {
       const c = makeCaller([{ status: 'safety', card: '', orientation: '', safety_type, reply: '지금 안전한 곳에 있어요?' }]);
-      return ((await (await handleTarot(req({ action: 'read', token: d.token }), { env, callModel: c.fn })).json()) as Record<string, any>).help;
+      return ((await (await handleTarot(req({ action: 'read', token: d.token }), { env, callModel: c.fn })).json()) as Record<string, any>).reply as string;
     };
-    expect((await help('self_harm')).lines.join(' ')).toContain('109');
-    expect((await help('harm_others')).lines.join(' ')).not.toContain('1366');
-    expect(await help('other')).toBeNull();
+    expect(await help('self_harm')).toContain('109');
+    expect(await help('harm_others')).toContain('112');
+    expect(await help('harm_others')).not.toContain('1366');
+    expect(await help('other')).toBe('지금 안전한 곳에 있어요?');
   });
 
   it('다회차: 지난 회차는 "지난 카드" 한 줄, 사용자 글은 다시 정규화', async () => {

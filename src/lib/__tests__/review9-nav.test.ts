@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parsePath, toPath, type Route } from '../route';
 import { searchHome } from '../home-search';
-import { CHARACTERS, visibleFor } from '../../data/characters';
+import { CHARACTERS, visibleCharacters } from '../../data/characters';
 import { handleChat } from '../../../api/chat';
 import { EMPTY_MEMO } from '../ai/chat';
 
@@ -35,10 +35,11 @@ describe('9차 14 — 화면별 주소', () => {
 });
 
 describe('9차 12 — 홈 검색', () => {
-  const visible = visibleFor('언니', false);
-  it("'답장' → 카톡 분석 캐릭터와 답장 고민이 남는다", () => {
-    const r = searchHome('답장', visible, '언니');
-    expect(r.characters.map((c) => c.id)).toContain('yeosachin');
+  const visible = visibleCharacters();
+  it("'답장' → 답장을 다루는 캐릭터와 답장 고민이 남는다 (여사친은 홈에서 내렸다)", () => {
+    const r = searchHome('답장', visible, null);
+    expect(r.characters.map((c) => c.id)).toContain('detective');
+    expect(r.characters.map((c) => c.id)).not.toContain('yeosachin');
     expect(r.concerns).toContain('답장이 고민돼요');
     expect(r.characters.length).toBeLessThan(visible.length);
   });

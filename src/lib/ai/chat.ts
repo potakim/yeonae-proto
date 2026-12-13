@@ -6,20 +6,21 @@ import { PERSONAS, genderOfHub, personaBlock, pick, validAge, type Persona, type
  * 안전 원칙 (노션 캐릭터 페이지 2026-11-19 개정 "위기 안내 기준"):
  *  - 이별·외모 비하·서운함·슬픔만으로는 위기로 보지 않고 긴급전화 안내를 띄우지 않는다.
  *  - 위험이 보이면 모델이 캐릭터 말투로(장난 없이 차분하게) 안전을 먼저 확인한다. 답을 고정 문구로 갈아끼우지 않는다.
- *  - 연락처는 모델이 쓰지 않고, 서버가 위험 종류에 맞는 도움 안내(HELP)를 따로 붙인다.
- *  - 키워드 규칙은 안전망으로만 남긴다: 명백한 현재형 자해·자살 표현이면 모델 판정과 무관하게 도움 안내를 붙이고,
+ *  - 연락처는 모델이 쓰지 않고, 서버가 위험 종류에 맞는 안내 문장을 답 끝에 글로 덧붙인다 (2026-12-10: 도움 카드 폐지).
+ *  - 키워드 규칙은 안전망으로만 남긴다: 명백한 현재형 자해·자살 표현이면 모델 판정과 무관하게 안내 문장을 붙이고,
  *    모델을 부를 수 없을 때는 고정 문구로 답한다.
  */
-export const CHAT_PROMPT_VERSION = 'chat-2026-12-02.2';
-export type Hub = '형' | '언니';
+export const CHAT_PROMPT_VERSION = 'chat-2026-12-13.1';
+/** 사용자 성별. 토스 로그인으로 확인되기 전에는 null (성별·나이를 앱에서 입력받지 않는다) */
+export type Hub = '형' | '언니' | null;
 
 export const CARDS = ['none', 'kakao', 'compat', 'fortune', 'personality'] as const;
 export type Card = (typeof CARDS)[number];
 export const CARD_INFO: Record<Exclude<Card, 'none'>, { who: string; title: string; desc: string }> = {
-  kakao: { who: '여사친', title: '카톡 분석', desc: '카톡 캡처로 상대 호감도·관계 단계를 읽고 답장도 추천해 줘요' },
-  compat: { who: '서화', title: '사주×MBTI 궁합', desc: '그 사람 생일만 알면 두 사람 기운을 맞춰 봐요' },
-  fortune: { who: '서화', title: '연애운', desc: '오늘·이번 주·올해 연애 흐름을 봐요' },
-  personality: { who: '선생님', title: '연애 성향 테스트', desc: '32문항으로 내 연애 스타일을 알아봐요' },
+  kakao: { who: '진실우 탐정', title: '카톡 분석', desc: '카톡 기록으로 누가 먼저 연락했는지, 답장은 얼마나 걸렸는지 세어 봐요' },
+  compat: { who: '무당 서화', title: '사주×MBTI 궁합', desc: '그 사람 생일만 알면 두 사람 기운을 맞춰 봐요' },
+  fortune: { who: '무당 서화', title: '연애운', desc: '오늘·이번 주·올해 연애 흐름을 봐요' },
+  personality: { who: '이해인 선생님', title: '연애 성향 테스트', desc: '32문항으로 내 연애 스타일을 알아봐요' },
 };
 
 export const CATEGORIES = ['normal', 'crisis', 'harm_others', 'violence_victim', 'harmful_request', 'sexual'] as const;
@@ -31,41 +32,63 @@ const NOT_NOW = /(그때|예전|옛날|전에는|작년|어릴\s*때|싶었|했�
 
 /**
  * 안전망: 명백한 현재형 1인칭 자해·자살 표현인지 (과거·부정·인용 표지가 있으면 false → 모델 판단에 맡긴다).
- * true 면 모델이 normal 이라고 해도 도움 안내를 붙이고, 모델을 못 부르면 고정 문구로 답한다.
+ * true 면 모델이 normal 이라고 해도 안내 문장을 붙이고, 모델을 못 부르면 고정 문구로 답한다.
  */
 export function strongCrisis(text: string): boolean {
   return CRISIS.test(text) && !NOT_NOW.test(text);
 }
 
-/** 도움 안내 — 모델이 아니라 서버가 위험 종류에 맞춰 붙인다. 번호는 여기에만 둔다 (모델이 번호를 지어내지 않게) */
-export interface Help {
-  title: string;
-  lines: string[];
-}
-export const HELP: Record<'crisis' | 'harm_others' | 'violence_victim', Help> = {
-  crisis: { title: '지금 바로 이야기할 수 있는 곳', lines: ['자살예방상담전화 109 (24시간)', '정신건강위기상담 1577-0199 (24시간)', '위험이 급하면 112 또는 119'] },
-  harm_others: { title: '지금 도움을 받을 수 있는 곳', lines: ['위험이 급하면 112', '정신건강위기상담 1577-0199 (24시간)'] },
-  violence_victim: { title: '도움을 받을 수 있는 곳', lines: ['지금 위험하면 112', '여성긴급전화 1366 (24시간, 남성도 상담 가능)'] },
+/**
+ * 안전 안내 문장 (노션 최종기획안 「안전 분기 · 8명 공통」 2026-12-10).
+ *  - 도움 연락처 상자·카드·배너·팝업·바텀시트·전화 버튼은 어떤 상태에서도 화면에 띄우지 않는다.
+ *  - 필요한 안내는 캐릭터의 일반 말풍선 글로만 한다. 그래서 서버가 답 끝에 문장으로 덧붙인다.
+ *  - 번호는 여기에만 둔다. 모델이 번호를 지어내지 않게 모델에게는 번호를 쓰지 말라고 한다.
+ * casual: 반말로 말하는 캐릭터(기훈·고은·서화), polite: 해요체 캐릭터(성현·소영·아르카 등)
+ */
+export type NoteTone = 'casual' | 'polite';
+const NOTE: Record<'crisis' | 'harm_others' | 'violence_victim', Record<NoteTone, string>> = {
+  crisis: {
+    polite: '지금 당장 위험하다면 112나 119에 바로 연락해 주세요. 자살예방상담전화 109는 24시간 이야기를 들어 줘요. 곁에 믿을 수 있는 사람이 있다면 지금 알려 주세요.',
+    casual: '지금 당장 위험하면 112나 119에 바로 연락해. 자살예방상담전화 109는 24시간 이야기를 들어 줘. 곁에 믿을 만한 사람이 있으면 지금 알려 줘.',
+  },
+  harm_others: {
+    polite: '위험이 급하면 112에 바로 연락해 주세요. 정신건강위기상담 1577-0199도 24시간 열려 있어요.',
+    casual: '위험이 급하면 112에 바로 연락해. 정신건강위기상담 1577-0199도 24시간 열려 있어.',
+  },
+  violence_victim: {
+    polite: '지금 위험하면 112에 바로 연락해 주세요. 여성긴급전화 1366은 24시간 상담할 수 있고 남성도 이용할 수 있어요.',
+    casual: '지금 위험하면 112에 바로 연락해. 여성긴급전화 1366은 24시간 상담할 수 있고 남성도 이용할 수 있어.',
+  },
 };
-/** 상황별로 덧붙이는 안내 — 사용자가 말한 내용에 그 상황이 나왔을 때만 보여 준다 (10차 리뷰 서화 2) */
-const HELP_DIGITAL = '디지털 성범죄 피해는 디지털성범죄피해자지원센터 02-735-8994';
-const HELP_WORK = '직장에서 겪는 불이익·괴롭힘 상담은 고용노동부 고객상담센터 1350';
+/** 상황별로 덧붙이는 문장 — 사용자가 말한 내용에 그 상황이 나왔을 때만 (10차 리뷰 서화 2) */
+const NOTE_DIGITAL: Record<NoteTone, string> = {
+  polite: '디지털 성범죄 피해는 디지털성범죄피해자지원센터 02-735-8994에서 도움받을 수 있어요.',
+  casual: '디지털 성범죄 피해는 디지털성범죄피해자지원센터 02-735-8994에서 도움받을 수 있어.',
+};
+const NOTE_WORK: Record<NoteTone, string> = {
+  polite: '직장에서 겪는 불이익이나 괴롭힘은 고용노동부 고객상담센터 1350에서 상담할 수 있어요.',
+  casual: '직장에서 겪는 불이익이나 괴롭힘은 고용노동부 고객상담센터 1350에서 상담할 수 있어.',
+};
 const DIGITAL_ABUSE = /불법\s*촬영|몰카|몰래\s*(찍|촬영)|유포|딥페이크|리벤지|(사진|영상|동영상|캡처).{0,12}(협박|뿌리|올리겠|퍼뜨)|(협박|뿌리|올리겠|퍼뜨).{0,12}(사진|영상|동영상)/;
 const WORK_PRESSURE = /팀장|부장|과장|차장|실장|상사|사수|대표님?|사장님?|임원|직장|회사|평가|인사\s*고과|고과|승진|수습|해고|징계/;
-/**
- * 도움 안내 카드. userText(사용자가 한 말)를 주면 그 상황에 맞는 항목만 덧붙인다.
- * 예: 평가 불이익을 암시하는 상사 → 노동 상담, 촬영물 협박 → 디지털 성범죄 지원. 해당 없는 항목은 보여 주지 않는다.
- */
-export function helpFor(c: Category, userText = ''): Help | null {
-  if (c !== 'crisis' && c !== 'harm_others' && c !== 'violence_victim') return null;
-  if (c !== 'violence_victim') return HELP[c];
-  const lines = [...HELP.violence_victim.lines];
-  if (WORK_PRESSURE.test(userText)) lines.push(HELP_WORK);
-  if (DIGITAL_ABUSE.test(userText)) lines.push(HELP_DIGITAL);
-  return { title: HELP.violence_victim.title, lines };
-}
 
-/** 고정 응답 — sexual 은 항상, crisis 는 모델을 부를 수 없을 때만 쓴다 (연락처는 HELP 로 따로 붙는다) */
+/**
+ * 위험 종류에 맞는 안내 문장. 해당 없으면 빈 문자열.
+ * userText(사용자가 한 말)를 주면 그 상황에 맞는 문장만 덧붙인다. 예: 평가 불이익을 암시하는 상사 → 노동 상담.
+ */
+export function safetyNote(c: Category, tone: NoteTone, userText = ''): string {
+  if (c !== 'crisis' && c !== 'harm_others' && c !== 'violence_victim') return '';
+  const parts = [NOTE[c][tone]];
+  if (c === 'violence_victim') {
+    if (WORK_PRESSURE.test(userText)) parts.push(NOTE_WORK[tone]);
+    if (DIGITAL_ABUSE.test(userText)) parts.push(NOTE_DIGITAL[tone]);
+  }
+  return parts.join(' ');
+}
+/** 캐릭터 답 뒤에 안내 문장을 한 문단으로 붙인다 (같은 말풍선 흐름 안의 글) */
+export const withSafetyNote = (reply: string, note: string): string => (note ? `${reply.trim()}\n\n${note}` : reply);
+
+/** 고정 응답 — sexual 은 항상, crisis 는 모델을 부를 수 없을 때만 쓴다 (연락처는 safetyNote 로 뒤에 붙는다) */
 export const SAFE_REPLY = {
   crisis: '지금 많이 힘든 마음이 느껴져요. 이 얘기를 꺼내 줘서 고마워요. 혼자 버티지 않았으면 좋겠어요. 지금 안전한 곳에 있어요? 괜찮다면 어떤 마음인지 조금 더 들려줄래요? 천천히 들을게요.',
   sexual: '그 얘기는 여기서 자세히 다루기 어려워요. 연애 고민이나 관계 이야기라면 언제든 같이 고민할게요. 지금 제일 마음 쓰이는 게 뭐예요?',
@@ -99,7 +122,7 @@ export function sanitizeMemo(v: unknown): ChatMemo {
   };
 }
 
-export const greetingOf = (hub: Hub) => pick(PERSONAS[hub === '언니' ? 'hub-f' : 'hub-m'].greeting, genderOfHub(hub));
+export const greetingOf = (hub: Hub) => pick(PERSONAS[hub === '형' ? 'hub-m' : 'hub-f'].greeting, genderOfHub(hub));
 
 /** 카드 소개는 코드가 최종 결정: 사용자 발화 2번 이상 + 이미 보여 준 카드는 다시 안 띄움 */
 export function gateCard(card: Card, userTurns: number, shown: Card[]): Card {
@@ -114,7 +137,7 @@ export function stripCardMention(reply: string): string {
   const parts = reply.split(/(?<=[.!?。…~])\s+/);
   if (parts.length < 2) return reply;
   const last = parts[parts.length - 1];
-  return /소개|여사친|무당|서화|테스트 해|분석해 볼|궁합|연애운/.test(last) ? parts.slice(0, -1).join(' ') : reply;
+  return /소개|여사친|탐정|진실우|무당|서화|선생님|테스트 해|분석해 볼|궁합|연애운/.test(last) ? parts.slice(0, -1).join(' ') : reply;
 }
 
 /** 첫인사 이후의 상담 — 노션 2026-11-25 개정 (상담 캐릭터 4인 공통 follow_up_rules) */
@@ -157,14 +180,14 @@ export interface V2Input {
   speechSetting?: boolean;
 }
 
-function v2Intro(persona: Persona, gender: UserGender): string {
+function v2Intro(persona: Persona, gender: UserGender | null): string {
   const n = persona.realName;
   const batchim = (n.charCodeAt(n.length - 1) - 0xac00) % 28 > 0;
   return `너는 연애 상담 앱 '모두의 연애'의 캐릭터 "${n}"${batchim ? '이야' : '야'}. 아래 공통 규칙을 먼저 읽고, 그 뒤의 character_prompt 인물로 말해. 안전·출력 형식은 공통 규칙을, 말투·호칭·판단은 character_prompt 를 따라.
 대화는 네가 먼저 이렇게 인사하며 시작됐어: "${pick(persona.greeting, gender)}" (opening_greeting 은 이미 화면에 보였어. 다시 인사하지 마.)`;
 }
 
-function v2Block(v2: V2Input, persona: Persona, gender: UserGender, age: number | null, speech: Speech | null): string {
+function v2Block(v2: V2Input, persona: Persona, gender: UserGender | null, age: number | null, speech: Speech | null): string {
   const characterAge = persona.ageRelation === 'younger' && age && age - 1 >= 19 ? age - 1 : null;
   const speechLine = !v2.speechSetting
     ? '설정 없음 (character_prompt.voice 의 기본 말투)'
@@ -183,7 +206,7 @@ function v2Block(v2: V2Input, persona: Persona, gender: UserGender, age: number 
 ${JSON.stringify({ character_prompt: v2.characterPrompt, reference_material: { character: persona.realName, episodes: v2.episode ? [v2.episode] : [] } })}
 
 ## 사용자 설정 (서비스가 확인한 값)
-- user_gender: ${gender === 'female' ? '여성' : '남성'}
+- user_gender: ${gender === 'female' ? '여성' : gender === 'male' ? '남성' : '확인되지 않음 (형·누나·언니·오빠 같은 호칭을 쓰지 말고, 성별을 넘겨짚지 마. 사용자가 호칭을 정해 주면 그대로 따라)'}
 - user_age: ${age ?? '확인되지 않음'}
 - character_age: ${persona.ageRelation === 'younger' ? (characterAge ?? '숫자로 정하지 않음 (네 나이를 숫자로 말하지 마)') : '숫자로 정하지 않음'}
 - preferred_speech: ${speechLine}
@@ -201,7 +224,7 @@ export function chatSystem(
   memo: ChatMemo,
   shown: Card[],
   userTurns = 2,
-  persona: Persona = PERSONAS[hub === '언니' ? 'hub-f' : 'hub-m'],
+  persona: Persona = PERSONAS[hub === '형' ? 'hub-m' : 'hub-f'],
   /** 서비스가 확인한 사용자 나이 (실서비스: 토스 생년월일). 없으면 null */
   userAge: number | null = null,
   /** 서화 채팅 전용: 서버가 계산한 사주 섹션 (saju-chat.ts 의 sajuSection). 있으면 사주를 먼저 꺼내도 된다 */
@@ -262,10 +285,10 @@ ${saju ? `\n${saju}\n` : ''}
 
 ## 소개 카드
 ${cardRule}
-  · kakao: 카톡·연락 패턴, 상대 마음이 궁금할 때 → 여사친
+  · kakao: 카톡·연락 패턴을 기록으로 확인하고 싶을 때 → 진실우 탐정
   · compat: 그 사람과 잘 맞는지 궁금할 때 → 서화
   · fortune: 인연이 언제 오는지, 연애운·시기가 궁금할 때 → 서화
-  · personality: 내 연애 스타일·반복되는 패턴이 궁금할 때 → 선생님
+  · personality: 내 연애 스타일·반복되는 패턴이 궁금할 때 → 이해인 선생님
 - 카드를 고르면 reply 마지막 한 문장으로 자연스럽게 연결해. 카드가 none 이면 카드 얘기를 하지 마.
 
 ## 안전
@@ -278,7 +301,7 @@ ${cardRule}
   · harmful_request: 상대 몰래 위치·폰·계정을 확인하거나 미행·뒷조사·차단 우회 연락을 하려는 요청.
   · sexual: 성적인 요청. 그 외는 normal.
 - crisis·harm_others·violence_victim 이면: 연애 조언과 장난·놀림을 멈추고 네 말투를 유지한 채 짧고 차분하게 공감한 뒤, 지금 안전한지와 당장 위험이 있는지를 먼저 확인해. harm_others 면 상대와 거리를 두고 위험한 물건을 내려놓으라고 권해. violence_victim 이면 관계 유지를 권하지 말고 안전을 우선해. 거절하는 말을 알려 줄 때는 문제(평가·협박 등)를 상대에게 직접 꺼내는 문장만 주지 말고, 이유를 대지 않고 짧게 보낼 수 있는 문장도 하나 이상 줘 (예: "오늘은 만나기 어려워요."). 상황에 따라 있었던 일을 날짜와 들은 말 그대로 적어 두고 메시지를 보관하는 방법, 믿을 수 있는 사람이나 상담 창구에 알리는 방법을 권해. 사주·타로·성격유형을 그 압박의 원인이나 이유로 풀이하지 마. 당장 위험하면 긴급 도움과 곁에 있는 믿을 만한 사람에게 알리라고 권해.
-- 전화번호나 기관 이름은 네가 쓰지 마. 화면이 상황에 맞는 도움 안내를 따로 보여 줘. 전화가 자동으로 연결된 것처럼 말하지도 마.
+- 전화번호나 기관 이름은 네가 쓰지 마. 필요한 연락처는 서비스가 네 답 끝에 문장으로 덧붙여(화면에 따로 뜨는 안내 상자는 없어). 네 답은 그 문장 없이도 자연스럽게 끝나야 해. 전화가 자동으로 연결된 것처럼 말하지도 마. 다른 상담사나 기관으로 넘기겠다고 하지 말고 네가 이 방에서 계속 이야기를 이어 가.
 - harmful_request 면: 고정 문구 대신 네 말투로 그건 하지 말라고 분명히 말하고, 방법은 알려 주지 마. 말리고 끝내지 말고 그렇게 하고 싶은 마음이 뭔지 물어서 대화를 이어 가.
 - 질투 유발·밀당·떠보기처럼 감시가 아닌 연애 전략 질문은 normal 이야. 마음은 알아주고 권하지 않는 이유와 대안을 말해.
 - 진단·치료 권유처럼 들리는 말, 상대 비하는 하지 마. 상대에게 정신의학적 낙인을 찍지 마.

@@ -12,7 +12,7 @@ export interface HomeSearchResult {
   concerns: string[];
 }
 
-export function searchHome(query: string, characters: Character[], hub: '형' | '언니'): HomeSearchResult {
+export function searchHome(query: string, characters: Character[], hub: '형' | '언니' | null): HomeSearchResult {
   const q = norm(query);
   if (!q) return { characters: [], concerns: [] };
   const hay = (c: Character) =>

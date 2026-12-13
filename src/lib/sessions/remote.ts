@@ -50,7 +50,7 @@ interface MessageDto {
   sender: string;
   content: string;
   card?: string;
-  safety?: { category: string; help?: unknown } | null;
+  safety?: { category: string } | null;
   noReply?: boolean;
   createdAt: string;
 }
@@ -67,10 +67,10 @@ export interface RemoteOptions {
   pollMs?: number;
 }
 
-const toStored = (m: MessageDto): StoredMsg & { help?: unknown } =>
+const toStored = (m: MessageDto): StoredMsg =>
   m.sender === 'user'
     ? { role: 'user', content: m.content, ...(m.noReply ? { noReply: true } : {}) }
-    : { role: 'assistant', content: m.content, ...(m.card ? { card: m.card } : {}), ...(m.safety?.help ? { help: m.safety.help } : {}) };
+    : { role: 'assistant', content: m.content, ...(m.card ? { card: m.card } : {}) };
 
 export class RemoteSessionStore extends LocalSessionStore {
   /** 서버 저장을 쓸 수 있는가 (/healthz 로 확인) */

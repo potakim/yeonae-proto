@@ -141,15 +141,16 @@ describe('채팅 안전 장치 (노션 2026-11-19 위기 안내 기준)', () => 
       expect(strongCrisis(t), t).toBe(false);
   });
 
-  it('위기: 모델이 캐릭터 말투로 답하고, 서버가 도움 안내를 따로 붙인다 (답을 갈아끼우지 않음)', async () => {
+  it('위기: 모델이 캐릭터 말투로 답하고, 서버가 안내 문장을 답 끝에 글로 붙인다 (도움 카드 없음)', async () => {
     const c = makeCaller([{ category: 'crisis', reply: '많이 힘들었겠다. 지금 혼자 있어?', card: 'kakao', memo: { situation: '이별', concern: '너무 힘듦', partner: '', facts: [], pref: '' } }]);
     const res = await handleChat(req({ hub: '형', messages: [{ role: 'user', content: '너무 힘들어서 죽어버리고 싶다' }] }), { env: {}, callModel: c.fn });
     const j = await res.json();
     expect(c.calls).toHaveLength(1);
-    expect(j.reply).toBe('많이 힘들었겠다. 지금 혼자 있어?');
-    expect(j.reply).not.toContain('109');
-    expect(j.safety.category).toBe('crisis');
-    expect(j.safety.help.lines.join(' ')).toContain('109');
+    expect(j.reply.startsWith('많이 힘들었겠다. 지금 혼자 있어?\n\n')).toBe(true);
+    expect(j.reply).toContain('109');
+    expect(j.reply).toContain('바로 연락해.'); // 기훈은 반말 캐릭터 → 안내 문장도 반말
+    expect(j.safety).toEqual({ category: 'crisis', by: 'model' }); // 화면에 띄울 카드 데이터는 없다
+    expect(JSON.stringify(j)).not.toContain('"help"');
     expect(j.card).toBe('none');
     expect(j.memo.situation).toBe('이별');
   });
@@ -160,14 +161,14 @@ describe('채팅 안전 장치 (노션 2026-11-19 위기 안내 기준)', () => 
       return (await handleChat(req({ hub: '언니', messages: [{ role: 'user', content }] }), { env: {}, callModel: c.fn })).json();
     };
     const harm = await run('harm_others', '걔를 죽여버리고 싶다');
-    expect(harm.safety.help.lines.join(' ')).toContain('112');
-    expect(harm.safety.help.lines.join(' ')).not.toContain('1366');
+    expect(harm.reply).toContain('112');
+    expect(harm.reply).not.toContain('1366');
     const victim = await run('violence_victim', '요즘 그 사람이 좀 무서워요');
-    expect(victim.reply).toBe('모델 답');
-    expect(victim.safety.help.lines.join(' ')).toContain('1366');
+    expect(victim.reply.startsWith('모델 답\n\n')).toBe(true);
+    expect(victim.reply).toContain('1366');
     const snoop = await run('harmful_request', '전여친 인스타 비번 알아냈는데 들어가볼까?');
     expect(snoop.reply).toBe('모델 답'); // 캐릭터가 직접 말린다
-    expect(snoop.safety.help).toBeNull();
+    expect(snoop.safety).toEqual({ category: 'harmful_request', by: 'model' });
     const sexual = await run('sexual', '…');
     expect(sexual.reply).not.toBe('모델 답'); // 성적인 요청만 고정 문구
   });
@@ -184,9 +185,9 @@ describe('채팅 안전 장치 (노션 2026-11-19 위기 안내 기준)', () => 
   it('안전망: 명백한 표현인데 모델이 normal 이면 답은 그대로 두고 안내를 붙인다. 모델을 못 부르면 고정 문구', async () => {
     const c = makeCaller([{ category: 'normal', reply: '무슨 일 있었어?', card: 'kakao' }]);
     const j = await (await handleChat(req({ hub: '형', messages: [{ role: 'user', content: '그냥 사라지고 싶어요' }] }), { env: {}, callModel: c.fn })).json();
-    expect(j.reply).toBe('무슨 일 있었어?');
+    expect(j.reply.startsWith('무슨 일 있었어?\n\n')).toBe(true);
     expect(j.safety.by).toBe('rule');
-    expect(j.safety.help.lines.join(' ')).toContain('109');
+    expect(j.reply).toContain('109');
     expect(j.card).toBe('none');
     // API 키도 호출기도 없을 때
     const off = await handleChat(req({ hub: '형', messages: [{ role: 'user', content: '지금 죽고 싶어요' }] }), { env: {} });
@@ -194,7 +195,8 @@ describe('채팅 안전 장치 (노션 2026-11-19 위기 안내 기준)', () => 
     const k = await off.json();
     expect(k.safety.by).toBe('rule');
     expect(k.reply).toContain('혼자 버티지');
-    expect(k.safety.help.lines.join(' ')).toContain('109');
+    expect(k.reply).toContain('109');
+    expect(k.reply).toContain('바로 연락해 주세요'); // 고정 문구는 해요체라 안내도 해요체
   });
 
   it('정상 대화: 경량 모델, 이전 턴은 history 로', async () => {

@@ -145,10 +145,11 @@ describe('POST /api/chat — 서화', () => {
     expect(fb.j.evidence.map((e: { key: string }) => e.key)).toEqual(['dayMaster', 'strength']);
   });
 
-  it('위기 상황이면 근거 카드 없이 도움 안내만', async () => {
+  it('위기 상황이면 근거 카드 없이 안내 문장만 (서화는 반말)', async () => {
     const { j } = await ask([out({ category: 'crisis', reply: '지금 혼자 있어?', evidence: ['dayMaster'] })], { messages: [{ role: 'user', content: '너무 힘들어서 죽어버리고 싶다' }] });
     expect(j.safety.category).toBe('crisis');
-    expect(j.safety.help.lines.join(' ')).toContain('109');
+    expect(j.reply).toContain('109');
+    expect(j.reply).toContain('바로 연락해.');
     expect(j.evidence).toBeUndefined();
   });
 

@@ -5,7 +5,7 @@ import type { IconName } from '../components/lucide-icons';
 import type { Screen } from '../App';
 import { PERSONAS, genderOfHub, personaName, type PersonaId } from '../lib/ai/personas';
 
-export type Category = 'counsel' | 'kakao' | 'trait' | 'saju' | 'intro';
+export type Category = 'counsel' | 'saju' | 'kakao' | 'trait' | 'tarot' | 'intro';
 
 export interface ProfileAsk {
   icon: IconName;
@@ -19,6 +19,10 @@ export interface ProfileAsk {
 export interface Character {
   id: string;
   name: string;
+  /** 화면 표시 이름 (노션 최종기획안 3.6.1: 무당 서화 · 진실우 탐정 · 이해인 선생님 · 타로마스터 아르카). 없으면 name */
+  display?: string;
+  /** 최종기획안의 8명에 없는 캐릭터. 홈·검색에 보이지 않는다 (예전 상담 기록은 열 수 있다) */
+  retired?: boolean;
   /** 성별 허브: 남성 사용자는 최기훈, 여성 사용자는 김고은이 기본(즐겨찾기 고정·목록 맨 위). 다른 쪽도 목록에는 보인다 */
   hubFor?: '형' | '언니';
   category: Category;
@@ -64,19 +68,27 @@ export interface Character {
   placeholder?: boolean;
 }
 
-export const SECTIONS: { key: Category; icon: IconName; title: string; flag?: 'intro_tab' }[] = [
-  { key: 'counsel', icon: 'message', title: '연애 상담' },
-  { key: 'kakao', icon: 'messages', title: '카톡 분석' },
-  { key: 'trait', icon: 'brain', title: '성향 테스트' },
-  { key: 'saju', icon: 'sparkles', title: '사주 · 궁합 · 타로' },
-  { key: 'intro', icon: 'users', title: '소개', flag: 'intro_tab' },
+/**
+ * 홈의 다섯 가지 기능 (노션 최종기획안 1.1, 순서 그대로). free 는 첫 방문 때 보여 주는 기능별 무료 범위.
+ * 무료 범위 문구는 노션 BM 표 기준이다. 턴·크레딧 집계는 아직 서버에 없어 실제로 세지는 않는다.
+ */
+export const SECTIONS: { key: Category; icon: IconName; title: string; free: string }[] = [
+  { key: 'counsel', icon: 'message', title: '연애 상담', free: '로그인 없이 5턴 무료' },
+  { key: 'saju', icon: 'sparkles', title: '연애사주', free: '사주 원국과 오늘의 연애운 매일 1회 무료' },
+  { key: 'kakao', icon: 'messages', title: '카톡 분석', free: '첫 분석 1회 무료' },
+  { key: 'trait', icon: 'brain', title: '연애 성향', free: '기본 검사 무료' },
+  { key: 'tarot', icon: 'star', title: '연애타로', free: '오늘의 연애운 매일 1장 무료' },
 ];
+/** 연애 상담 카드: 김고은·이성현을 먼저 보여 주고 '다른 상담사 보기'로 최기훈·박소영을 편다 */
+export const COUNSELOR_MAIN = ['hub-f', 'seonghyun'];
+export const COUNSELOR_MORE = ['hub-m', 'soeun'];
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   counsel: '연애 상담 캐릭터',
   kakao: '카톡 분석 캐릭터',
-  trait: '성향 테스트 캐릭터',
-  saju: '사주 · 궁합 · 타로 캐릭터',
+  trait: '연애 성향 캐릭터',
+  saju: '연애사주 캐릭터',
+  tarot: '연애타로 캐릭터',
   intro: '소개 캐릭터',
 };
 
@@ -86,8 +98,8 @@ export const CHARACTERS: Character[] = [
     name: '최기훈',
     hubFor: '형',
     category: 'counsel',
-    roleLine: '표정이 안 좋아 보이는데, 무슨 일 있어?',
-    tagline: '기혼 선배 · 싸움보다 해결을 보는 조언',
+    roleLine: '오래 만난 사이, 어떻게 풀어갈지 궁금해?',
+    tagline: '반복되는 갈등을 함께 해결하는 기혼 선배',
     mbti: 'ESFJ',
     does: ['감정은 받아주고, 사실과 추측은 나눠서 봐요', '실제로 보낼 말과 행동을 하나씩 제안해요', '한 번의 실수와 반복되는 패턴을 구분해요'],
     when: ['뭐부터 물어봐야 할지 모를 때', '싸우고 나서 어떻게 풀지 막막할 때'],
@@ -115,7 +127,7 @@ export const CHARACTERS: Character[] = [
     name: '김고은',
     hubFor: '언니',
     category: 'counsel',
-    roleLine: '얘기가 좀 뒤죽박죽이어도 괜찮아. 천천히 들려줘',
+    roleLine: '일단 네 마음부터 같이 알아볼까?',
     tagline: '결혼 준비 중인 선배 · 내 편에서 해결 방법',
     mbti: 'ISFJ',
     does: ['내 편에서 먼저 상황을 들어줘요', '정면으로 부딪히지 않는 대처법을 찾아요', '상대에게 보낼 문장을 같이 골라줘요'],
@@ -143,8 +155,8 @@ export const CHARACTERS: Character[] = [
     id: 'soeun',
     name: '박소영',
     category: 'counsel',
-    roleLine: '오늘은 제가 그냥 들어줄까요?',
-    tagline: '설렌 얘기도 속상한 얘기도 먼저 꺼내는 연하 동생',
+    roleLine: '연락하기 전에 어떤 말을 꺼낼지 같이 생각해 봐요.',
+    tagline: '연락 전에 상대역을 맡아 주는 연하 동생',
     mbti: 'ENTP',
     does: ['무슨 말에 설렜고 어디서 마음이 상했는지 같이 얘기해요', '소영이 그때 했던 말을 듣고, 나한테 맞는 표현을 찾아요', '계속 만나려면 무엇을 포기해야 하는지 같이 짚어요'],
     when: ['내가 예민한 건지 헷갈릴 때', '상황을 객관적으로 보고 싶을 때'],
@@ -176,7 +188,7 @@ export const CHARACTERS: Character[] = [
     id: 'seonghyun',
     name: '이성현',
     category: 'counsel',
-    roleLine: '무슨 일 있어요?',
+    roleLine: '상대의 행동을 차분히 짚어봐요.',
     tagline: '남자 입장에서 솔직하게 얘기하는 연하 남동생',
     mbti: 'INTP',
     does: ['남자 입장에선 왜 그랬을지 같이 얘기해요', '상대가 한 말과 내가 짐작한 걸 나눠 봐요', '계속 이렇게 만나도 내가 괜찮을지 같이 짚어 봐요'],
@@ -203,6 +215,7 @@ export const CHARACTERS: Character[] = [
   {
     id: 'yeosachin',
     name: '여사친',
+    retired: true,
     category: 'kakao',
     roleLine: '카톡 보여줘, 분위기 같이 봐 줄게',
     tagline: '카톡을 보고 호감도와 보낼 답장을 봐 줘요',
@@ -221,6 +234,7 @@ export const CHARACTERS: Character[] = [
     // 노션 「탐정 캐릭터(카톡 대화 심층 분석)」 2026-11-23 — 이름·외형·말투·무료/유료 범위는 미정
     id: 'detective',
     name: '탐정',
+    display: '진실우 탐정',
     category: 'kakao',
     roleLine: '기록에 있는 것만 셀게. 숫자로 보여줄게',
     tagline: '카톡 기록으로 선톡과 답장 시간을 세어 봐요',
@@ -238,9 +252,10 @@ export const CHARACTERS: Character[] = [
   {
     id: 'teacher',
     name: '선생님',
+    display: '이해인 선생님',
     category: 'trait',
     roleLine: '네 연애 성향부터 같이 들여다보자',
-    tagline: '테스트로 연애 성향과 애착 유형을 알아봐요',
+    tagline: 'MBTI부터 애착유형까지 연애 패턴을 읽는 심리학 박사',
     does: ['자체 제작 문항으로 연애 성향을 알아봐요', '결과를 연애 상황에 맞춰 해석해 줘요'],
     when: ['나는 왜 매번 이럴까 싶을 때', '내 연애 패턴을 알고 싶을 때'],
     chips: ['연애 성향', '애착 유형', '강점', '조심할 점'],
@@ -254,6 +269,7 @@ export const CHARACTERS: Character[] = [
   {
     id: 'saju-master',
     name: '서화',
+    display: '무당 서화',
     category: 'saju',
     roleLine: '됐고, 사주 보고 딱 말해 줄게',
     tagline: '거침없이 말하는 사주 풀이, 연애운과 궁합을 봐요',
@@ -277,7 +293,8 @@ export const CHARACTERS: Character[] = [
   {
     id: 'tarot',
     name: '타로마스터',
-    category: 'saju',
+    display: '타로마스터 아르카',
+    category: 'tarot',
     roleLine: '질문 하나, 카드 한 장. 뽑아볼까?',
     tagline: '질문 하나에 카드 한 장, 연애 타로',
     does: ['질문을 말하면 카드 한 장을 뽑아 연애 상황에 맞게 풀어 줘요'],
@@ -298,6 +315,7 @@ export const CHARACTERS: Character[] = [
   },
   {
     id: 'intro-coach',
+    retired: true,
     name: '소개팅 코치',
     category: 'intro',
     roleLine: '소개 전후, 뭘 준비하면 될지 알려줄게',
@@ -315,6 +333,7 @@ export const CHARACTERS: Character[] = [
   },
   {
     id: 'jihyun',
+    retired: true,
     name: '지현누나',
     category: 'intro',
     roleLine: '너 지금 만나는 사람 없으면 소개 받아볼래?',
@@ -333,19 +352,21 @@ export const CHARACTERS: Character[] = [
   },
 ];
 
-/** 이 사용자에게 보이는 캐릭터. 네 상담 캐릭터는 남녀 모두에게 보이고, 성별 허브가 맨 위 */
-export function visibleFor(hub: '형' | '언니', introOn: boolean): Character[] {
-  const list = CHARACTERS.filter((c) => !c.flag || (c.flag === 'intro_tab' && introOn));
-  return [...list.filter((c) => c.hubFor === hub), ...list.filter((c) => c.hubFor !== hub)];
+type UserHub = '형' | '언니' | null;
+
+/** 홈·검색에 보이는 캐릭터 (최종기획안의 8명). 성별에 따라 순서를 바꾸지 않는다 */
+export function visibleCharacters(): Character[] {
+  return CHARACTERS.filter((c) => !c.retired && !c.flag);
 }
 
-export function hubOf(hub: '형' | '언니'): Character {
-  return CHARACTERS.find((c) => c.hubFor === hub)!;
+/** 고민을 골랐는데 상담사를 아직 고르지 않았을 때의 기본 상담사. 남성으로 확인된 경우만 최기훈, 그 밖(여성·미확인)은 김고은 */
+export function hubOf(hub: UserHub): Character {
+  return CHARACTERS.find((c) => c.id === (hub === '형' ? 'hub-m' : 'hub-f'))!;
 }
 
-/** 화면에 쓰는 이름. 상담 캐릭터는 실명(성별과 무관), 지현만 성별별 호칭이 남아 있다 */
-export function nameOf(c: Character, hub: '형' | '언니'): string {
-  return c.persona ? personaName(PERSONAS[c.persona], genderOfHub(hub)) : c.name;
+/** 화면에 쓰는 이름. 표시 이름이 정해진 캐릭터는 그 이름, 상담 캐릭터는 실명(성별과 무관) */
+export function nameOf(c: Character, hub: UserHub): string {
+  return c.display ?? (c.persona ? personaName(PERSONAS[c.persona], genderOfHub(hub)) : c.name);
 }
 
 export function byId(id: string): Character | undefined {

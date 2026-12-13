@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_CONCERNS, CONCERN_TOPICS, FIRST_VISIT_CONCERNS, todaysConcerns } from '../../data/concerns';
-import { CHARACTERS, visibleFor } from '../../data/characters';
+import { CHARACTERS, visibleCharacters } from '../../data/characters';
 
 describe('대화 주제 추천 (7차 리뷰)', () => {
   it('노션 표와 같은 7개 주제 · 24개 고민', () => {
@@ -24,7 +24,7 @@ describe('대화 주제 추천 (7차 리뷰)', () => {
 
 describe('프로필 레이아웃 데이터 (7차 리뷰)', () => {
   it('보이는 캐릭터는 모두 키워드 칩이 있고, 서화는 노션 지정 4개', () => {
-    for (const c of visibleFor('형', true)) expect(c.chips?.length, c.id).toBeGreaterThanOrEqual(3);
+    for (const c of visibleCharacters()) expect(c.chips?.length, c.id).toBeGreaterThanOrEqual(3);
     expect(CHARACTERS.find((c) => c.id === 'saju-master')!.chips).toEqual(['사주', '궁합', '연애운', '인연']);
   });
   it('질문 줄은 3개씩이고, 대화가 되는 캐릭터에만 있다', () => {
