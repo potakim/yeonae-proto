@@ -4071,3 +4071,11 @@ input[type='file'] {
   display: block;
   width: 100%;
 }
+/* 오방기 화면의 밝은 글자색이 흰 확인 창 안으로 번지지 않게 */
+.obang .confirm {
+  color: var(--text, #1b1b22);
+  text-align: left;
+}
+.obang .confirm .confirm-actions button:not(.primary) {
+  color: var(--text, #1b1b22);
+}
