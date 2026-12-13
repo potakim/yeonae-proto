@@ -20,6 +20,8 @@ import { SessionProvider, useSessionStore } from './lib/sessions/context';
 import { memoForNew, type Session, type SessionStore } from './lib/sessions/store';
 import { latestMemoryFact, syncMemories } from './lib/memory-client';
 import { syncSettings } from './lib/settings-client';
+import { syncAccount } from './lib/auth-client';
+import LoginSheet from './components/LoginSheet';
 import SessionSheet from './components/SessionSheet';
 import AnalysesSheet from './components/AnalysesSheet';
 
@@ -134,7 +136,7 @@ function Shell() {
   const [starter, setStarter] = useState<string | null>(null);
   // 상담 기억: 홈으로 돌아올 때마다 설정과 최신 요약을 맞춘다 (새 상담을 시작할 때 직전 상담의 요약을 참고하려면 필요하다)
   useEffect(() => {
-    if (screen === 'home') void syncSettings(store).then(() => syncMemories(store));
+    if (screen === 'home') void syncSettings(store).then(() => (syncMemories(store), syncAccount(store)));
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 화면이 바뀔 때만
   }, [screen]);
   // 서화: 상담하려고 들어왔는데 출생 정보가 없어 입력 화면으로 보낸 경우
@@ -276,6 +278,7 @@ function Shell() {
 
   return (
     <div className="app">
+      <LoginSheet />
       {/* 프로필이 열려 있는 동안 뒤 화면은 키보드·스크린리더 탐색에서 뺀다 (9차 리뷰 16) */}
       <div className="app-under" inert={!!profile}>
       {!inTabRoot && (

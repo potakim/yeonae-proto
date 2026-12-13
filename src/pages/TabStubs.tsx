@@ -12,6 +12,7 @@ import { clearSettings, setMemory, syncSettings, useSettings } from '../lib/sett
 import { clearMemories, deleteMemory, editMemory, syncMemories, useMemories } from '../lib/memory-client';
 import { MAX_MEMORY_SUMMARY, MEMORY_TOPIC_LABEL } from '../lib/memory';
 import { byId } from '../data/characters';
+import { logout, requestLogin, syncAccount, useAccount } from '../lib/auth-client';
 
 // 대화 탭 — 캐릭터별 최근 세션 (화면설계서 §6.1). 탭하면 그 캐릭터의 가장 최근 세션으로.
 export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: (c: Character) => void; onResume: (c: Character, s: Session) => void }) {
@@ -59,7 +60,6 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
  * 말투 설정은 최종기획안에 없어 뺐다 (2026-12-13). 말투는 사용자가 대화에서 요청하면 캐릭터가 따른다.
  */
 const MY_LATER: { label: string; note: string }[] = [
-  { label: '크레딧 잔액', note: '준비 중' },
   { label: '구매 내역', note: '준비 중' },
   { label: '구독 관리', note: '준비 중' },
 ];
@@ -72,6 +72,7 @@ export function MyTab() {
   const [memoryError, setMemoryError] = useState(false);
   const [memoryDetail, setMemoryDetail] = useState(false);
   const memories = useMemories();
+  const account = useAccount();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const changeMemory = (on: boolean) => {
     setMemoryError(false);
@@ -89,6 +90,21 @@ export function MyTab() {
     <div className="talk">
       <h1 className="tab-title">마이</h1>
       <div className="list-card">
+        {/* 로그인 상태. 토스 로그인이 붙기 전까지 시험 서버에서는 시험용 로그인으로 대신한다 */}
+        <button
+          className="my-row"
+          onClick={() => {
+            if (account.member) void logout(store);
+            else void requestLogin('로그인하면 결과를 저장하고 더 많은 기능을 쓸 수 있어요.').then(() => syncAccount(store));
+          }}
+        >
+          <span>{account.member ? (account.dev ? '시험용 로그인 중' : '로그인 중') : '로그인'}</span>
+          <span className="my-note">{account.member ? '로그아웃' : account.devLogin ? '시험용 로그인' : '준비 중'}</span>
+        </button>
+        <div className="my-row" aria-label="크레딧 잔액">
+          <span>크레딧 잔액</span>
+          <span className="my-note">{account.member ? `${account.credits}크레딧${account.dev ? ' (시험용)' : ''}` : '로그인 후 확인'}</span>
+        </div>
         <button className="my-row" onClick={() => setNickOpen(true)}>
           <span>닉네임</span>
           <span className="my-note">{nickname || '정하기'}</span>

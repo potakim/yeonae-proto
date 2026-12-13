@@ -165,4 +165,8 @@ export const actorSettings = pgTable('actor_settings', {
   /** 비로그인 연습 체험: 정상 저장된 가상 답변 수 (방을 지워도 유지) */
   practiceReplies: integer('practice_replies').notNull().default(0),
   adviceUsed: integer('advice_used').notNull().default(0),
+  /** 서버가 확정한 크레딧 잔액 */
+  credits: integer('credits').notNull().default(0),
+  /** 시험용 로그인으로 회원이 된 이용자 */
+  devMember: boolean('dev_member').notNull().default(false),
 });

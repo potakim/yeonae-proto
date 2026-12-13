@@ -113,7 +113,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 13개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -878,6 +878,30 @@ describe('/v1 대화 연습 2단계: 조언·실제 답장·새 상황 (노션 �
     expect((await s.call('POST', `/v1/rooms/${PID}/practice-context`, t, { type: 'other', content: 'x' })).status).toBe(400);
     // 노트는 바뀌지 않는다
     expect((await s.call('GET', `/v1/rooms/${PID}`, t)).body!.room.note).toBe('그 사람 / 헤어진 지 한 달 / 안부 묻기');
+  });
+});
+
+describe('/v1 시험용 로그인과 크레딧 (2026-12-14 결정)', () => {
+  it('꺼져 있으면 주소가 없다. DEV_LOGIN=1 이어도 접근 코드가 없으면 켜지지 않는다', async () => {
+    const off = await setup();
+    const t = await off.actor();
+    expect((await off.call('GET', '/v1/account', t)).body).toEqual({ member: false, dev: false, credits: 0, devLogin: false });
+    expect((await off.call('POST', '/v1/dev/login', t)).status).toBe(404);
+    const noCode = await setup(undefined, { DEV_LOGIN: '1' });
+    expect((await noCode.call('POST', '/v1/dev/login', await noCode.actor())).status).toBe(404);
+  });
+
+  it('켜져 있으면 지금 이용자가 회원이 되고 시험용 크레딧을 한 번만 받는다. 로그아웃해도 잔액과 기록은 남는다', async () => {
+    const s = await setup(undefined, { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' });
+    const h = { 'x-access-code': 'code' };
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    expect((await s.call('GET', '/v1/account', t, undefined, h)).body).toMatchObject({ member: false, devLogin: true });
+    expect((await s.call('POST', '/v1/dev/login', t, undefined, h)).body).toEqual({ member: true, dev: true, credits: 100, devLogin: true });
+    expect((await s.call('POST', '/v1/dev/login', t, undefined, h)).body!.credits).toBe(100);
+    expect((await s.call('POST', '/v1/dev/logout', t, undefined, h)).body).toMatchObject({ member: false, dev: true, credits: 100 });
+    expect((await s.call('POST', '/v1/dev/login', t, undefined, h)).body).toMatchObject({ member: true, credits: 100 });
+    expect((await s.app.request('/healthz')).ok).toBe(true);
+    expect(((await (await s.app.request('/healthz')).json()) as { devLogin: boolean }).devLogin).toBe(true);
   });
 });
 

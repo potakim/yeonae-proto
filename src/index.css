@@ -4541,3 +4541,16 @@ button.chart-cell {
 .advice-suggestion p {
   margin: 0;
 }
+/* ── 로그인 안내 시트 */
+.login-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.login-message {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  margin: 8px 0;
+}

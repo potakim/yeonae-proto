@@ -28,6 +28,14 @@ import { safetyNote } from '../../src/lib/ai/chat.js';
 import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
 
+/**
+ * 시험용 로그인을 쓸 수 있는가. 토스 로그인이 붙기 전까지 시험 서버에서만 켠다.
+ * DEV_LOGIN=1 이고 접근 코드가 걸려 있을 때만 켜진다 (접근 코드 없이 열린 서버에서는 켜지지 않는다).
+ */
+export const devLoginOn = (env: Env): boolean => env.DEV_LOGIN === '1' && !!env.INTERPRET_ACCESS_CODE;
+/** 시험용 로그인으로 처음 회원이 될 때 한 번 주는 시험용 크레딧 */
+export const DEV_LOGIN_CREDITS = 100;
+
 export interface V1Options {
   db: Db;
   keyring: Keyring;
@@ -463,6 +471,33 @@ export function createV1(options: V1Options) {
       throw error;
     }
   }
+
+  /* ───────────── 로그인 상태와 크레딧 ───────────── */
+  /** 회원인가 (토스 로그인 또는 시험용 로그인). 로그인이 필요한 기능은 이 값으로 막는다 */
+  const accountOf = async (actorId: string) => {
+    const [actor] = await db.select({ kind: actors.kind }).from(actors).where(eq(actors.id, actorId));
+    const [row] = await db.select({ credits: actorSettings.credits, dev: actorSettings.devMember }).from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    return { member: actor?.kind === 'member', dev: !!row?.dev, credits: row?.credits ?? 0, devLogin: devLoginOn(env) };
+  };
+  v1.get('/account', async (c) => c.json(await accountOf(c.get('actorId'))));
+  // 시험용 로그인: 지금 이용자를 회원으로 바꾼다. 처음 한 번만 시험용 크레딧을 준다. 토스 로그인이 붙으면 이 주소는 없앤다
+  v1.post('/dev/login', async (c) => {
+    if (!devLoginOn(env)) return fail(c, 404, '없는 주소예요.');
+    const actorId = c.get('actorId');
+    await db.update(actors).set({ kind: 'member' }).where(eq(actors.id, actorId));
+    await db.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+    await db
+      .update(actorSettings)
+      .set({ devMember: true, credits: sql`${actorSettings.credits} + ${DEV_LOGIN_CREDITS}` })
+      .where(and(eq(actorSettings.actorId, actorId), eq(actorSettings.devMember, false)));
+    return c.json(await accountOf(actorId));
+  });
+  // 시험용 로그아웃: 비로그인 상태로 돌아간다 (잔액과 기록은 그대로 둔다)
+  v1.post('/dev/logout', async (c) => {
+    if (!devLoginOn(env)) return fail(c, 404, '없는 주소예요.');
+    await db.update(actors).set({ kind: 'anon' }).where(eq(actors.id, c.get('actorId')));
+    return c.json(await accountOf(c.get('actorId')));
+  });
 
   // 특수기능 제안에 답한다: decline = 상담사와 계속(이 고민으로는 다시 제안하지 않는다), accept = 보낼 내용을 확인하고 보냈다. 턴을 쓰지 않는다
   v1.post('/rooms/:id/handoff', async (c) => {

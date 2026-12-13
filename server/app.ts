@@ -20,6 +20,7 @@ import type { Db } from './db/client.js';
 import { providerOf, type Env, type HandlerDeps } from './llm.js';
 import { createV1 } from './v1/routes.js';
 
+import { devLoginOn } from './v1/routes.js';
 type Handler = (request: Request, deps?: HandlerDeps) => Promise<Response>;
 
 export const ROUTES: Record<string, Handler> = {
@@ -88,7 +89,7 @@ export function createApp(options: AppOptions = {}) {
 
   const storage = !!(options.db && options.keyring);
   // 로드밸런서 상태 확인용. 비밀값이나 내부 주소는 돌려주지 않는다
-  app.get('/healthz', (c) => c.json({ ok: true, provider: providerOf(env), storage, accessCode: !!env.INTERPRET_ACCESS_CODE }));
+  app.get('/healthz', (c) => c.json({ ok: true, provider: providerOf(env), storage, accessCode: !!env.INTERPRET_ACCESS_CODE, devLogin: devLoginOn(env) }));
 
   // 공개 주소 비용 보호: 접근 코드를 걸어 두었으면 /v1 도 같은 코드를 요구한다
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
