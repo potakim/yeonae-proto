@@ -4079,3 +4079,56 @@ input[type='file'] {
 .obang .confirm .confirm-actions button:not(.primary) {
   color: var(--text, #1b1b22);
 }
+
+/* ── 서화: 원국 글자 풀이 */
+button.chart-cell {
+  cursor: pointer;
+  border: 2px solid transparent;
+  font: inherit;
+}
+.chart-cell.on {
+  border-color: var(--brand-pink);
+}
+.chart-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.seohwa > .chart-card {
+  margin: 8px 12px;
+  max-width: none;
+}
+.sheet-backdrop.light {
+  background: rgba(0, 0, 0, 0.15);
+}
+.reading-sheet h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reading-han {
+  font-size: 30px;
+}
+.reading-pos {
+  font-style: normal;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-2);
+}
+.reading-sheet h4 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.reading-sheet p {
+  margin: 0 0 6px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.reading-sheet .btn-secondary {
+  margin-top: 12px;
+  width: 100%;
+}

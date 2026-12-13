@@ -16,6 +16,7 @@ import type { Db } from '../db/client.js';
 import { actors, messages, obangDraws, requests, rooms } from '../db/schema.js';
 import { createHash, randomInt } from 'node:crypto';
 import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
+import { isBranch, seohwaOpening } from '../seohwa/opening.js';
 import { rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { isV2Id } from '../persona-v2/types.js';
 
@@ -422,6 +423,13 @@ export function createV1(options: V1Options) {
   };
   /** 방(entryId)별 배정값 0~99. 같은 방은 새로고침·재접속에도 같은 값이다. 0~29 면 오방기 제안 */
   const assigned = (actorId: string, entryId: string) => createHash('sha256').update(`obang|${actorId}|${entryId}`).digest().readUInt32BE(0) % 100;
+
+  // 서화 첫마디와 달 인사 — 서버가 당일 위상과 본인 일지로 문구를 고른다. 실패하면 화면이 첫마디만 쓴다
+  v1.get('/seohwa/opening', (c) => {
+    const branch = c.req.query('branch');
+    const visit = c.req.query('visit') === 'return' ? 'return' : 'first';
+    return c.json(seohwaOpening(now().getTime(), visit, isBranch(branch) ? branch : null));
+  });
 
   v1.get('/seohwa/obang', async (c) => {
     const actorId = c.get('actorId');

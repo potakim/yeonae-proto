@@ -60,6 +60,7 @@ export default function ChatPage({
   topicChips,
   headMenu,
   afterLastReply,
+  injectDraft,
 }: {
   hub: HubCharacter;
   /** 사용자 나이 (프로토타입 임시 입력, 없으면 null) */
@@ -91,6 +92,8 @@ export default function ChatPage({
   headMenu?: { label: string; onClick: () => void };
   /** 마지막 답 아래에 붙일 선택지. 사용자가 마지막으로 보낸 문장을 받는다 (서화: 궁합 상대 정보 입력) */
   afterLastReply?: (lastUserText: string) => ReactNode;
+  /** 밖에서 입력창에 문구를 채울 때 (서화: 글자 풀이의 '서화에게 더 물어보기'). n 이 바뀔 때마다 한 번 채운다. 보내지는 않는다 */
+  injectDraft?: { text: string; n: number };
 }) {
   const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const store = useSessionStore();
@@ -291,6 +294,11 @@ export default function ChatPage({
     void (isTarot ? tarotDraw(autoSend) : submit(autoSend, autoSend));
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- autoSend 가 들어온 순간에만 실행
   }, [autoSend]);
+
+  useEffect(() => {
+    if (injectDraft?.text) setInput(injectDraft.text);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- n 이 바뀐 순간에만
+  }, [injectDraft?.n]);
 
   const who = nameOf(character, hub);
   const firstReplyAt = msgs.findIndex((m) => m.role !== 'user');

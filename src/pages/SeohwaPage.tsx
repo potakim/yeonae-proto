@@ -20,6 +20,8 @@ import { memoForNew, type Session } from '../lib/sessions/store';
 import ObangDraw from '../components/ObangDraw';
 import { OBANG, OBANG_LINES, asksObang, kstDate, type ObangResult, type ObangStatus } from '../lib/seohwa/obang';
 import { obangConfirm, obangStatus } from '../lib/seohwa/obang-client';
+import { fetchOpening, saveOpening, savedOpening } from '../lib/seohwa/opening-client';
+import CharReadingSheet, { type ChartCell } from '../components/CharReadingSheet';
 
 /** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
 export const SEOHWA_LINES = {
@@ -61,41 +63,53 @@ const calc = (input: SajuInput | undefined): SajuResult | null => {
 };
 
 /** 채팅 안의 원국 — 왼쪽부터 시주·일주·월주·연주, 위 천간·아래 지지. 일간에 '나' 배지 (노션 서화 1.2의 04, 2절) */
-export function ChartCard({ result, onOpen }: { result: SajuResult; onOpen: () => void }) {
+export function ChartCard({ result, onOpen, selected = null, onCell }: { result: SajuResult; onOpen?: () => void; selected?: ChartCell | null; onCell?: (c: ChartCell) => void }) {
   const d = result.detail;
   const EL: Record<string, string> = { 목: 'wood', 화: 'fire', 토: 'earth', 금: 'metal', 수: 'water' };
+  const cellOf = (key: (typeof PILLAR_KEYS)[number], row: 'stem' | 'branch') => {
+    const el = d[`${key}Element` as const];
+    const han = d[`${key}Hanja` as const][row === 'stem' ? 0 : 1];
+    const ko = row === 'stem' ? d[key].heavenlyStem : d[key].earthlyBranch;
+    const on = selected?.pillar === key && selected.row === row;
+    const inner = (
+      <>
+        {key === 'day' && row === 'stem' && <em className="chart-me">나</em>}
+        <b>{han}</b>
+        <small>{ko}</small>
+      </>
+    );
+    const cls = `chart-cell ${EL[row === 'stem' ? el.stem : el.branch] ?? ''}${on ? ' on' : ''}`;
+    return onCell ? (
+      <button className={cls} aria-pressed={on} aria-label={`${PILLAR_LABEL[key]} ${row === 'stem' ? '천간' : '지지'} ${ko}`} onClick={() => onCell({ pillar: key, row, hanja: han })}>
+        {inner}
+      </button>
+    ) : (
+      <span className={cls}>{inner}</span>
+    );
+  };
   return (
     <div className="chart-card" aria-label="내 사주 원국">
+      {onCell && <p className="chart-hint">궁금한 글자를 눌러봐. 그 자리에선 어떤 뜻인지 알려줄게.</p>}
       <div className="chart-grid">
-        {PILLAR_KEYS.map((key) => {
-          const hidden = key === 'hour' && !result.hourKnown;
-          const el = d[`${key}Element` as const];
-          const han = d[`${key}Hanja` as const];
-          return (
-            <div key={key} className="chart-col">
-              <span className="chart-label">{PILLAR_LABEL[key]}</span>
-              {hidden ? (
-                <span className="chart-unknown">시간 모름</span>
-              ) : (
-                <>
-                  <span className={`chart-cell ${EL[el.stem] ?? ''}`}>
-                    {key === 'day' && <em className="chart-me">나</em>}
-                    <b>{han[0]}</b>
-                    <small>{d[key].heavenlyStem}</small>
-                  </span>
-                  <span className={`chart-cell ${EL[el.branch] ?? ''}`}>
-                    <b>{han[1]}</b>
-                    <small>{d[key].earthlyBranch}</small>
-                  </span>
-                </>
-              )}
-            </div>
-          );
-        })}
+        {PILLAR_KEYS.map((key) => (
+          <div key={key} className="chart-col">
+            <span className="chart-label">{PILLAR_LABEL[key]}</span>
+            {key === 'hour' && !result.hourKnown ? (
+              <span className="chart-unknown">시간 모름</span>
+            ) : (
+              <>
+                {cellOf(key, 'stem')}
+                {cellOf(key, 'branch')}
+              </>
+            )}
+          </div>
+        ))}
       </div>
-      <button className="btn-text" onClick={onOpen}>
-        사주 한눈에 보기
-      </button>
+      {onOpen && (
+        <button className="btn-text" onClick={onOpen}>
+          사주 한눈에 보기
+        </button>
+      )}
     </div>
   );
 }
@@ -141,12 +155,31 @@ export default function SeohwaPage({
   const [draw, setDraw] = useState<'pick' | 'view' | null>(null);
   const [obangSkip, setObangSkip] = useState(false);
   const [obangRoom, setObangRoom] = useState<string | null>(readObangRoom);
+  // 글자 풀이: 누른 칸과, '서화에게 더 물어보기'로 입력창에 채울 질문
+  const [cell, setCell] = useState<ChartCell | null>(null);
+  const [inject, setInject] = useState({ text: '', n: 0 });
+  // 첫마디와 달 인사: 방마다 처음 한 번 서버에서 받아 기억한다. 못 받으면 첫마디만 쓴다
+  const [opening, setOpening] = useState<string[] | null>(null);
   const roomId = session?.id ?? null;
   useEffect(() => {
     if (!roomId || !birth) return;
     let alive = true;
     setObang(null);
     setObangSkip(false);
+    const saved = savedOpening(roomId);
+    setOpening(saved);
+    const room = store.getSession(roomId);
+    // 이미 이야기를 시작한 방에는 새 달 인사를 붙이지 않는다 (복원에서는 인사를 반복하지 않는다)
+    if (!saved && room && room.messages.every((m) => m.role !== 'user')) {
+      const all = store.listSessions(character.id);
+      const first = all.length <= 1 || [...all].sort((a, b) => a.createdAt - b.createdAt)[0].id === roomId;
+      const branch = calc(birth.input)?.detail.dayHanja[1] ?? null;
+      void fetchOpening(store, first ? 'first' : 'return', branch).then((lines) => {
+        if (!alive || !lines) return;
+        saveOpening(roomId, lines);
+        setOpening(lines);
+      });
+    }
     obangStatus(store, roomId).then(
       (s) => alive && setObang(s),
       () => alive && setObang({ today: null, offer: false }),
@@ -222,6 +255,18 @@ export default function SeohwaPage({
         <button className="btn-text seohwa-back" onClick={() => setView('chat')}>
           ← 서화와 채팅으로
         </button>
+        {view === 'saju' && result && <ChartCard result={result} selected={cell} onCell={setCell} />}
+        {cell && (
+          <CharReadingSheet
+            cell={cell}
+            onClose={() => setCell(null)}
+            onAsk={(text) => {
+              setCell(null);
+              setInject((v) => ({ text, n: v.n + 1 }));
+              setView('chat');
+            }}
+          />
+        )}
         <SajuPage
           key={view}
           initial={birth}
@@ -313,6 +358,16 @@ export default function SeohwaPage({
   const firstRoom = !oldest || oldest.id === session.id;
   return (
     <div className="seohwa">
+      {cell && (
+        <CharReadingSheet
+          cell={cell}
+          onClose={() => setCell(null)}
+          onAsk={(text) => {
+            setCell(null);
+            setInject((v) => ({ text, n: v.n + 1 }));
+          }}
+        />
+      )}
       <ChatPage
         key={session.id}
         hub={hub}
@@ -328,7 +383,7 @@ export default function SeohwaPage({
         birth={birth.input}
         onOpenSaju={() => setView('saju')}
         greetLines={[
-          firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again,
+          ...(opening ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again]),
           ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : [SEOHWA_LINES.ask]),
         ]}
         afterGreeting={
@@ -343,7 +398,8 @@ export default function SeohwaPage({
             </div>
           ) : null
         }
-        beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} />}
+        beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} selected={cell} onCell={setCell} />}
+        injectDraft={inject}
         topicChips={offering ? undefined : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
         afterLastReply={(lastUser) =>
