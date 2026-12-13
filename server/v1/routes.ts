@@ -13,7 +13,9 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actors, messages, requests, rooms } from '../db/schema.js';
+import { actors, messages, obangDraws, requests, rooms } from '../db/schema.js';
+import { createHash, randomInt } from 'node:crypto';
+import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
 import { rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { isV2Id } from '../persona-v2/types.js';
 
@@ -413,6 +415,41 @@ export function createV1(options: V1Options) {
   });
 
   // 연결이 끊겼을 때 처리 결과를 다시 묻는다
+  // ── 서화 오방기 (노션 서화 1.2.1): 이용자·한국 날짜당 한 건. 색은 확정할 때 서버가 정한다
+  const todayDraw = async (actorId: string) => {
+    const [row] = await db.select().from(obangDraws).where(and(eq(obangDraws.actorId, actorId), eq(obangDraws.kstDate, kstDate(now()))));
+    return row ? { color: row.color as (typeof OBANG_COLORS)[number], slot: row.slot, date: row.kstDate } : null;
+  };
+  /** 방(entryId)별 배정값 0~99. 같은 방은 새로고침·재접속에도 같은 값이다. 0~29 면 오방기 제안 */
+  const assigned = (actorId: string, entryId: string) => createHash('sha256').update(`obang|${actorId}|${entryId}`).digest().readUInt32BE(0) % 100;
+
+  v1.get('/seohwa/obang', async (c) => {
+    const actorId = c.get('actorId');
+    const entry = c.req.query('entry');
+    const today = await todayDraw(actorId);
+    const body: ObangStatus = { today, offer: !today && isUuid(entry) && assigned(actorId, entry) < 30 };
+    return c.json(body);
+  });
+
+  v1.post('/seohwa/obang', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 200);
+    if (body instanceof Response) return body;
+    const slot = body.slot;
+    if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0 || slot > 4) return fail(c, 400, '깃대를 다시 골라 주세요.');
+    // 다섯 색은 가려져 있고 한 번씩 놓인다 → 어느 자리를 고르든 색마다 20%. 그래서 확정하는 순간에 고르게 뽑는다.
+    // 같은 날 두 번째 요청(연속 탭, 다른 방 동시 요청)은 저장하지 않고 처음 결과를 돌려준다
+    const color = OBANG_COLORS[randomInt(OBANG_COLORS.length)];
+    const inserted = await db
+      .insert(obangDraws)
+      .values({ actorId, kstDate: kstDate(now()), color, slot, createdAt: now() })
+      .onConflictDoNothing()
+      .returning();
+    const result = inserted[0] ? { color, slot, date: inserted[0].kstDate } : await todayDraw(actorId);
+    if (!result) return c.json({ error: '결과를 저장하지 못했어요. 다시 시도해 주세요.' }, 500);
+    return c.json({ result, existing: inserted.length === 0 });
+  });
+
   v1.get('/requests/:id', async (c) => {
     const id = c.req.param('id');
     const [request] = isUuid(id) ? await db.select().from(requests).where(and(eq(requests.id, id), eq(requests.actorId, c.get('actorId')))) : [];

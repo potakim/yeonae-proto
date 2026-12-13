@@ -3988,3 +3988,86 @@ input[type='file'] {
 .chip-row.scroll button {
   flex-shrink: 0;
 }
+
+/* ── 서화 오방기 */
+.obang {
+  min-height: calc(100dvh - 120px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 20px 32px;
+  background: radial-gradient(ellipse at 50% 20%, #2a2140 0%, #120e1c 75%);
+  color: #efe9f8;
+  text-align: center;
+}
+.obang-title {
+  margin: 4px 0 0;
+  font-size: 22px;
+  letter-spacing: 1px;
+}
+.obang-flag {
+  width: 100%;
+  max-width: 420px;
+}
+.obang-line {
+  margin: 0;
+  max-width: 420px;
+  font-size: 16px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.obang-guide,
+.obang-foot {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.75;
+}
+.obang .btn-text {
+  color: #d9cff0;
+}
+.obang-barrel {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.obang-barrel img {
+  display: block;
+  width: 100%;
+}
+.obang-pole {
+  position: absolute;
+  top: 5%;
+  height: 46%;
+  width: 9.5%;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  background: transparent;
+}
+.obang-pole:focus-visible,
+.obang-pole.on {
+  outline: 2px solid #fff;
+  box-shadow: 0 0 18px 4px rgba(255, 255, 255, 0.55);
+}
+.obang-barrel.dim img {
+  filter: brightness(0.45);
+}
+.confirm-backdrop.clear {
+  background: rgba(0, 0, 0, 0.25);
+  align-items: flex-end;
+  padding-bottom: 48px;
+}
+.obang-thumb {
+  display: block;
+  width: 200px;
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 4px 0 8px;
+  border: 1px solid var(--border);
+}
+.obang-thumb img {
+  display: block;
+  width: 100%;
+}

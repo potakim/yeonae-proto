@@ -114,6 +114,10 @@ export class RemoteSessionStore extends LocalSessionStore {
     if (!res.ok) throw new ApiError(j.error ?? `HTTP ${res.status}`, res.status, j.code ?? null);
     return j as T;
   }
+  /** 서버 저장이 켜져 있을 때만 쓰는 일반 호출 (오방기 등 방·메시지 밖의 기능). 꺼져 있으면 null */
+  feature<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> | null {
+    return this.remoteOn ? this.call<T>(method, path, body) : null;
+  }
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     try {
       return await this.raw<T>(method, path, body, await this.ensureToken());

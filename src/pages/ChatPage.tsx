@@ -55,6 +55,7 @@ export default function ChatPage({
   autoSend = null,
   onEvidence,
   greetLines,
+  afterGreeting,
   beforeFirstReply,
   topicChips,
   headMenu,
@@ -80,6 +81,8 @@ export default function ChatPage({
   onEvidence?: (e: Evidence[]) => void;
   /** 방 맨 위의 고정 인사를 이 문장들로 바꾼다 (서화: 첫인사와 고민 질문. 모델을 부르지 않는다) */
   greetLines?: string[];
+  /** 고정 인사 바로 아래에 넣을 것 (서화: 오방기 제안의 나무통과 선택지). 첫 말을 보내기 전에만 보인다 */
+  afterGreeting?: ReactNode;
   /** 캐릭터의 첫 답 바로 위에 넣을 것 (서화: 원국) */
   beforeFirstReply?: ReactNode;
   /** 입력창 위에 늘 보이는 추천 주제 — 누르면 입력창에 문구만 채운다 */
@@ -342,6 +345,7 @@ export default function ChatPage({
       <p className="hint center">대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.</p>
       <div className="chat-list">
         {greetLines ? greetLines.map((t) => <Bubble key={t} who={who} text={t} />) : <Bubble who={who} text={greet} />}
+        {afterGreeting && noUserYet && afterGreeting}
         {msgs.map((m, i) =>
           m.role === 'user' ? (
             <div key={i} className="chat-row me">

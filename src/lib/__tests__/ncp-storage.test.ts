@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 9개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 10개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actors', 'births', 'character_prefs', 'messages', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
+    expect(tables).toEqual(['actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -397,5 +397,68 @@ describe('/v1 설정', () => {
     expect(ok.headers.get('access-control-allow-origin')).toBe('https://web.example');
     expect(ok.headers.get('access-control-allow-headers')).toContain('authorization');
     expect((await pre('https://evil.example')).headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('/v1 서화 오방기 (노션 서화 1.2.1)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    s = await setup();
+  });
+
+  it('하루에 한 번: 두 번째 확정은 저장하지 않고 처음 결과를 돌려준다', async () => {
+    const t = await s.actor();
+    const before = await s.call('GET', '/v1/seohwa/obang', t);
+    expect(before.body).toEqual({ today: null, offer: false }); // 방을 주지 않으면 제안하지 않는다
+    const first = await s.call('POST', '/v1/seohwa/obang', t, { slot: 2 });
+    expect(first.status).toBe(200);
+    expect(first.body!.existing).toBe(false);
+    expect(['blue', 'red', 'yellow', 'white', 'black']).toContain(first.body!.result.color);
+    expect(first.body!.result).toMatchObject({ slot: 2, date: '2026-12-11' }); // 03:00Z = 한국 12:00
+    const again = await s.call('POST', '/v1/seohwa/obang', t, { slot: 4 });
+    expect(again.body).toEqual({ result: first.body!.result, existing: true });
+    const after = await s.call('GET', '/v1/seohwa/obang', t);
+    expect(after.body).toEqual({ today: first.body!.result, offer: false });
+  });
+
+  it('한국 시간 자정이 지나면 다시 뽑을 수 있고, 다른 사람과 한도를 나누지 않는다', async () => {
+    const a = await s.actor();
+    const b = await s.actor();
+    await s.call('POST', '/v1/seohwa/obang', a, { slot: 0 });
+    expect((await s.call('POST', '/v1/seohwa/obang', b, { slot: 0 })).body!.existing).toBe(false);
+    s.clock.t = new Date('2026-12-11T14:59:00.000Z'); // 한국 23:59
+    expect((await s.call('POST', '/v1/seohwa/obang', a, { slot: 1 })).body!.existing).toBe(true);
+    s.clock.t = new Date('2026-12-11T15:00:00.000Z'); // 한국 12-12 00:00
+    const next = await s.call('POST', '/v1/seohwa/obang', a, { slot: 1 });
+    expect(next.body!.existing).toBe(false);
+    expect(next.body!.result.date).toBe('2026-12-12');
+  });
+
+  it('방별 제안 배정은 다시 물어도 같고, 대략 30%이며, 오늘 뽑았으면 제안하지 않는다', async () => {
+    const t = await s.actor();
+    const ids = Array.from({ length: 300 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const offers: boolean[] = [];
+    for (const id of ids) offers.push((await s.call('GET', `/v1/seohwa/obang?entry=${id}`, t)).body!.offer as boolean);
+    const rate = offers.filter(Boolean).length / offers.length;
+    expect(rate).toBeGreaterThan(0.2);
+    expect(rate).toBeLessThan(0.4);
+    expect((await s.call('GET', `/v1/seohwa/obang?entry=${ids[0]}`, t)).body!.offer).toBe(offers[0]);
+    await s.call('POST', '/v1/seohwa/obang', t, { slot: 3 });
+    const yes = ids[offers.indexOf(true)];
+    expect((await s.call('GET', `/v1/seohwa/obang?entry=${yes}`, t)).body!.offer).toBe(false);
+  });
+
+  it('잘못된 자리와 이용자 확인 없는 요청은 받지 않는다', async () => {
+    const t = await s.actor();
+    for (const slot of [-1, 5, 1.5, '2', null]) expect((await s.call('POST', '/v1/seohwa/obang', t, { slot })).status).toBe(400);
+    expect((await s.call('POST', '/v1/seohwa/obang', null, { slot: 1 })).status).toBe(401);
+    expect((await s.call('GET', '/v1/seohwa/obang', t)).body!.today).toBeNull();
+  });
+
+  it('내 데이터를 지우면 오방기 기록도 지워진다', async () => {
+    const t = await s.actor();
+    await s.call('POST', '/v1/seohwa/obang', t, { slot: 1 });
+    await s.call('DELETE', '/v1/me', t);
+    expect((await s.raw.rows('select count(*)::int as n from obang_draws'))[0].n).toBe(0);
   });
 });

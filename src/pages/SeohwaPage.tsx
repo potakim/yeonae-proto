@@ -17,6 +17,9 @@ import { placeOfLongitude, type BirthPlace } from '../data/regions';
 import { PILLAR_KEYS, PILLAR_LABEL, calculateSaju, type SajuInput, type SajuResult } from '../lib/saju';
 import { useSessionStore } from '../lib/sessions/context';
 import { memoForNew, type Session } from '../lib/sessions/store';
+import ObangDraw from '../components/ObangDraw';
+import { OBANG, OBANG_LINES, asksObang, kstDate, type ObangResult, type ObangStatus } from '../lib/seohwa/obang';
+import { obangConfirm, obangStatus } from '../lib/seohwa/obang-client';
 
 /** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
 export const SEOHWA_LINES = {
@@ -31,6 +34,16 @@ export const SEOHWA_TOPICS = ['재회운', '새 인연운', '도화·매력', '�
 export const asksCompat = (text: string): boolean => /궁합|둘의 사주|두 사람.{0,8}(사주|같이 봐|맞는지)|우리 둘.{0,8}(사주|맞)/.test(text);
 
 const ENTERED_KEY = 'yeonae.seohwa.entered';
+/** 오늘 오방기를 뽑은 방 — 그 방의 첫 질문 자리에 색 풀이와 질문을 보여 준다 */
+const OBANG_ROOM_KEY = 'yeonae.obang.room';
+const readObangRoom = (): string | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(OBANG_ROOM_KEY) ?? 'null') as { date?: string; room?: string } | null;
+    return v && v.date === kstDate(Date.now()) && typeof v.room === 'string' ? v.room : null;
+  } catch {
+    return null;
+  }
+};
 const readEntered = () => {
   try {
     return localStorage.getItem(ENTERED_KEY) === '1';
@@ -123,6 +136,26 @@ export default function SeohwaPage({
   const [form, setForm] = useState<SajuInput>(() => ({ ...defaultBirth('female'), year: 0, month: 0, day: 0 }));
   const [formError, setFormError] = useState<string | null>(null);
   const [compatAsk, setCompatAsk] = useState<'show' | 'dismissed'>('show');
+  // 오방기: 방마다 상태를 서버에서 받는다. 조회에 실패해도 상담은 그대로 된다 (고민 질문으로)
+  const [obang, setObang] = useState<ObangStatus | null>(null);
+  const [draw, setDraw] = useState<'pick' | 'view' | null>(null);
+  const [obangSkip, setObangSkip] = useState(false);
+  const [obangRoom, setObangRoom] = useState<string | null>(readObangRoom);
+  const roomId = session?.id ?? null;
+  useEffect(() => {
+    if (!roomId || !birth) return;
+    let alive = true;
+    setObang(null);
+    setObangSkip(false);
+    obangStatus(store, roomId).then(
+      (s) => alive && setObang(s),
+      () => alive && setObang({ today: null, offer: false }),
+    );
+    return () => {
+      alive = false;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 방이 바뀔 때만 다시 묻는다
+  }, [roomId, !!birth]);
   const result = calc(birth?.input);
 
   const ensureSession = (): Session => {
@@ -240,6 +273,42 @@ export default function SeohwaPage({
 
   // ── 고민 질문 → 04 원국과 첫 답변 → 05 궁합 분기
   if (!session || !result) return null;
+  const live = store.getSession(session.id) ?? session;
+  const noUserYet = live.messages.every((m) => m.role !== 'user');
+
+  // ── 오방기 뽑기 / 오늘 결과 보기
+  if (draw) {
+    return (
+      <ObangDraw
+        result={draw === 'view' ? (obang?.today ?? null) : null}
+        confirm={async (slot) => {
+          const { result: r } = await obangConfirm(store, slot);
+          setObang({ today: r, offer: false });
+          return r;
+        }}
+        onDone={(r: ObangResult) => {
+          // 첫 질문 자리에서 뽑았으면 그 방의 질문을 색 풀이와 연결 질문으로 바꾼다
+          if (draw === 'pick' && noUserYet) {
+            try {
+              localStorage.setItem(OBANG_ROOM_KEY, JSON.stringify({ date: r.date, room: session.id }));
+            } catch {
+              /* 저장이 막힌 환경 */
+            }
+            setObangRoom(session.id);
+          }
+          setObangSkip(true);
+          setDraw(null);
+          window.scrollTo(0, 0);
+        }}
+        onSkip={() => {
+          setObangSkip(true);
+          setDraw(null);
+        }}
+      />
+    );
+  }
+  const offering = noUserYet && !obangSkip && !!obang?.offer && !obang.today;
+  const drewHere = !!obang?.today && obangRoom === session.id;
   const oldest = [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0];
   const firstRoom = !oldest || oldest.id === session.id;
   return (
@@ -258,12 +327,47 @@ export default function SeohwaPage({
         profile={profile}
         birth={birth.input}
         onOpenSaju={() => setView('saju')}
-        greetLines={[firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again, SEOHWA_LINES.ask]}
+        greetLines={[
+          firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again,
+          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : [SEOHWA_LINES.ask]),
+        ]}
+        afterGreeting={
+          offering ? (
+            <div className="obang-offer">
+              <button className="obang-thumb" onClick={() => setDraw('pick')} aria-label="오방기 나무통 열기">
+                <img src="/seohwa/flag-barrel.webp" alt="" />
+              </button>
+              <div className="chip-row">
+                <button onClick={() => setObangSkip(true)}>그냥 이야기할래요</button>
+              </div>
+            </div>
+          ) : null
+        }
         beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} />}
-        topicChips={[...SEOHWA_TOPICS]}
+        topicChips={offering ? undefined : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
         afterLastReply={(lastUser) =>
-          compatAsk === 'show' && asksCompat(lastUser) ? (
+          !obangSkip && asksObang(lastUser) ? (
+            // 대화 중 직접 요청: 언급만으로 뽑기 화면을 열지 않고 뜻을 한 번 묻는다
+            <div className="obang-ask">
+              <div className="chat-row">
+                <div className="chat-bubble">{obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday}</div>
+              </div>
+              <div className="chip-row">
+                {obang?.today ? (
+                  <>
+                    <button onClick={() => setDraw('view')}>오늘 결과 보기</button>
+                    <button onClick={() => setObangSkip(true)}>대화 계속하기</button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => setDraw('pick')}>뽑아볼래요</button>
+                    <button onClick={() => setObangSkip(true)}>그냥 이야기할래요</button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : compatAsk === 'show' && asksCompat(lastUser) ? (
             <div className="chip-row" aria-label="궁합">
               <button onClick={() => go('compat')}>상대방 정보 입력하기</button>
               <button onClick={() => setCompatAsk('dismissed')}>생일을 몰라요</button>

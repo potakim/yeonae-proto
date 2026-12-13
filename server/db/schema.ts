@@ -1,5 +1,5 @@
 /** Drizzle 스키마. 표의 실제 정의는 infra/migrations/*.sql 이고, 여기는 그 모양을 타입으로 옮긴 것이다 */
-import { boolean, bigint, customType, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, bigint, customType, date, integer, smallint, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
   dataType: () => 'bytea',
@@ -111,4 +111,17 @@ export const characterPrefs = pgTable(
     proactive: boolean('proactive').notNull().default(true),
   },
   (t) => [primaryKey({ columns: [t.actorId, t.character] })],
+);
+
+/** 서화 오방기: 이용자·한국 날짜당 한 건 */
+export const obangDraws = pgTable(
+  'obang_draws',
+  {
+    actorId: uuid('actor_id').notNull(),
+    kstDate: date('kst_date', { mode: 'string' }).notNull(),
+    color: text('color').notNull(),
+    slot: smallint('slot').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.kstDate] })],
 );
