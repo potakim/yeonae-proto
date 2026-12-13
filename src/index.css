@@ -3836,3 +3836,14 @@ input[type='file'] {
   padding: 4px 16px 12px;
   border-bottom: 1px solid var(--border);
 }
+
+/* 내 정보의 닉네임 버튼, 팝업 안의 도움말 */
+.me-nick {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.confirm-hint {
+  font-size: 13px !important;
+  color: var(--muted, #8b8b95);
+}

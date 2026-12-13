@@ -6,6 +6,8 @@ import { Avatar } from '../components/CharacterRow';
 import { useSessionStore } from '../lib/sessions/context';
 import { formatWhen, type Session } from '../lib/sessions/store';
 import { AnalysisList } from '../components/AnalysesSheet';
+import NicknameDialog from '../components/NicknameDialog';
+import { saveNickname, useNickname } from '../lib/nickname';
 
 // 대화 탭 — 캐릭터별 최근 세션 (화면설계서 §6.1). 탭하면 그 캐릭터의 가장 최근 세션으로.
 export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: (c: Character) => void; onResume: (c: Character, s: Session) => void }) {
@@ -64,6 +66,8 @@ export function MyTab() {
   const [speech, setSpeech] = useState<SpeechSetting>(loadSpeech);
   const [open, setOpen] = useState<'vault' | null>(null);
   const [wiping, setWiping] = useState(false);
+  const nickname = useNickname();
+  const [nickOpen, setNickOpen] = useState(false);
   const analyses = store.listAnalyses();
   const sessions = store.listSessions();
   const onServer = sessions.some((x) => x.remote);
@@ -71,6 +75,10 @@ export function MyTab() {
     <div className="talk">
       <h1 className="tab-title">마이</h1>
       <div className="list-card">
+        <button className="my-row" onClick={() => setNickOpen(true)}>
+          <span>닉네임</span>
+          <span className="my-note">{nickname || '정하기'}</span>
+        </button>
         <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
           <span>보관함</span>
           <span className="my-note">저장된 결과 {analyses.length}개</span>
@@ -118,10 +126,11 @@ export function MyTab() {
         <p className="hint">존댓말이나 반말을 고르면 성현·소영과 서화가 그 말투로 답해요. 고은과 기훈은 늘 반말로 이야기해요.</p>
       </div>
       <p className="foot-note">AI가 만든 의견이며 전문 상담을 대신하지 않아요.</p>
+      {nickOpen && <NicknameDialog current={nickname} onClose={() => setNickOpen(false)} />}
       {wiping && (
         <div className="confirm-backdrop" onClick={() => setWiping(false)}>
           <div className="confirm" role="alertdialog" aria-modal="true" aria-label="내 데이터 삭제" onClick={(e) => e.stopPropagation()}>
-            <p>{onServer ? '이 기기와 서버에 저장된 대화방·상대 정보·보관함의 결과를 모두 삭제할까요? 되돌릴 수 없어요.' : '이 기기에 저장된 대화방·상대 정보·보관함의 결과를 모두 삭제할까요? 되돌릴 수 없어요.'}</p>
+            <p>{onServer ? '이 기기와 서버에 저장된 대화방·상대 정보·보관함의 결과와 닉네임을 모두 삭제할까요? 되돌릴 수 없어요.' : '이 기기에 저장된 대화방·상대 정보·보관함의 결과와 닉네임을 모두 삭제할까요? 되돌릴 수 없어요.'}</p>
             <div className="confirm-actions">
               <button autoFocus onClick={() => setWiping(false)}>
                 취소
@@ -130,6 +139,7 @@ export function MyTab() {
                 className="danger"
                 onClick={() => {
                   store.clearAll();
+                  saveNickname('');
                   setWiping(false);
                 }}
               >

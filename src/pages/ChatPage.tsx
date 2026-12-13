@@ -300,20 +300,8 @@ export default function ChatPage({
         </p>
       )}
       <p className="hint center">{birth ? 'AI가 내 사주 정보를 바탕으로 작성한 풀이예요.' : 'AI가 만든 의견이며 전문 상담을 대신하지 않아요.'}</p>
-      {/* 고민을 적기 전에 무엇이 어디에 남는지 알려 준다 (9차 리뷰 02). 실서비스의 보관 기간은 정책이 정해지면 여기에 적는다 */}
-      {msgs.length === 0 && (
-        <dl className="keep-note">
-          <div>
-            <dt>대화 원문</dt>
-            <dd>{session.remote ? '서버에 암호화해서 저장돼요' : '이 기기에만 저장돼요'}</dd>
-          </div>
-          <div>
-            <dt>{session.remote ? '기억 요약' : '기억 요약·쓰던 글'}</dt>
-            <dd>{session.remote ? '서버에 암호화해서 저장돼요' : '이 기기에만 저장돼요'}</dd>
-          </div>
-        </dl>
-      )}
-      {msgs.length > 0 && <p className="hint center">{session.remote ? '대화는 서버에 암호화해서 저장돼요.' : '대화는 이 기기에만 저장돼요.'}</p>}
+      {/* 보관 안내 — 회원·비로그인 같은 문구 (노션 최종기획안의 신규 회원 안내, 2026-12-13 결정). 고정 30일 문구는 쓰지 않는다 */}
+      <p className="hint center">대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.</p>
       <div className="chat-list">
         <Bubble who={who} text={greet} />
         {msgs.map((m, i) =>

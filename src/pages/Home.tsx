@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import NicknameDialog from '../components/NicknameDialog';
+import { useNickname } from '../lib/nickname';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, COUNSELOR_MAIN, COUNSELOR_MORE, SECTIONS, hubOf, nameOf, visibleCharacters, type Character } from '../data/characters';
 import { todaysConcerns } from '../data/concerns';
@@ -66,6 +68,8 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
   const [concernSheet, setConcernSheet] = useState(false);
   // 검색 (9차 리뷰 12): 돋보기를 누르면 상단이 입력창으로 바뀌고, 입력한 단어와 맞는 상담사·고민만 남긴다
   const [searching, setSearching] = useState(false);
+  const nickname = useNickname();
+  const [nickOpen, setNickOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -137,16 +141,22 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
         )}
       </header>
 
-      {/* 내 정보 — 성별·나이를 묻지 않는다. 이름은 토스 로그인 뒤에 표시한다 (노션 최종기획안 1.1) */}
+      {/* 내 정보 — 첫 방문 '처음 오셨네요', 재방문은 닉네임 (노션 최종기획안 1.1). 닉네임은 앱에서 입력받는다. 성별·나이는 묻지 않는다 */}
       <div className="me-card">
         <span className="me-avatar" aria-hidden>
           <Icon name="user" size={26} />
         </span>
         <span className="me-text">
-          <strong>{firstVisit ? '처음 오셨네요' : '다시 오셨네요'}</strong>
+          <strong>{firstVisit ? '처음 오셨네요' : nickname ? `${nickname}님` : '다시 오셨네요'}</strong>
           <span>{firstVisit ? '연애 고민을 AI 상담사와 이야기하거나 사주·카톡 분석·MBTI·타로로 살펴볼 수 있어요' : '이어서 이야기하거나 새 고민을 꺼내 보세요'}</span>
         </span>
+        {!firstVisit && (
+          <button className="btn-text me-nick" onClick={() => setNickOpen(true)}>
+            {nickname ? '바꾸기' : '닉네임 정하기'}
+          </button>
+        )}
       </div>
+      {nickOpen && <NicknameDialog current={nickname} onClose={() => setNickOpen(false)} />}
 
       {q ? (
         <>

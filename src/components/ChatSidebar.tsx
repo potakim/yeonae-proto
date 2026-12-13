@@ -120,7 +120,7 @@ export default function ChatSidebar({
             </button>
           </div>
         )}
-        {!gone && <p className="hint">{current.remote ? '이 대화방은 서버에 암호화해서 저장돼요.' : '이 대화방은 이 기기에만 저장돼요.'}</p>}
+        {!gone && <p className="hint">대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.</p>}
       </aside>
       {renaming && (
         <div className="confirm-backdrop" onClick={(e) => (e.stopPropagation(), setRenaming(null))}>
