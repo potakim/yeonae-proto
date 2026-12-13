@@ -5,6 +5,6 @@
 | 파일 | 노션 위치 | 쓰는 곳 |
 |---|---|---|
 | `lunar_phase_rules.json` | 6.4.1 「일지 × 달 위상 전체 JSON · 96개 조합」 | `server/seohwa/opening.ts` — 첫마디와 달 인사 한 줄을 고른다. 시스템 메시지에 통째로 넣지 않는다 |
-| `system_prompt.json` | 6.2 「시스템 메시지용 JSON」 | 아직 연결 전. 서화 답변 프롬프트를 이것으로 바꿀 예정 |
+| `system_prompt.json` | 6.2 「시스템 메시지용 JSON」 | `server/seohwa/prompt.ts` — 서화 답변의 시스템 메시지 본문. 뒤에 앱의 출력 형식과 요청값(stage, 사주 계산 결과)만 붙는다 |
 
 원국 글자 풀이 110개는 화면이 쓰는 정적 데이터라 `src/data/seohwa/char-readings.json` 에 있다 (노션 「서화의 사주 원국 풀이 · 글자와 자리별 서비스 문구」, 2026-12-03).

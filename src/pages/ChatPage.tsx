@@ -23,6 +23,8 @@ interface Msg {
   safety?: boolean;
   /** 타로: 이 질문에 서버가 뽑아 준 카드 (카드 그림·이름·방향은 이 값으로만 그린다) */
   tarot?: TarotDraw;
+  /** 화면이 넣은 고정 대사 (모델의 답이 아님). 예: 서화의 오방기 의사 확인 */
+  fixed?: boolean;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
   voided?: boolean;
   /** 답을 받지 않기로 한 사용자 메시지 ("답장하지 마") */
@@ -61,6 +63,7 @@ export default function ChatPage({
   headMenu,
   afterLastReply,
   injectDraft,
+  fixedReply,
 }: {
   hub: HubCharacter;
   /** 사용자 나이 (프로토타입 임시 입력, 없으면 null) */
@@ -94,6 +97,8 @@ export default function ChatPage({
   afterLastReply?: (lastUserText: string) => ReactNode;
   /** 밖에서 입력창에 문구를 채울 때 (서화: 글자 풀이의 '서화에게 더 물어보기'). n 이 바뀔 때마다 한 번 채운다. 보내지는 않는다 */
   injectDraft?: { text: string; n: number };
+  /** 보낸 문장에 모델 대신 고정 대사로 답할 때 그 대사를 돌려준다 (서화: 오방기를 뽑겠다는 말). 아니면 null */
+  fixedReply?: (text: string) => string | null;
 }) {
   const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const store = useSessionStore();
@@ -227,6 +232,13 @@ export default function ChatPage({
     const next: Msg[] = [...base, { role: 'user', content: text }];
     setMsgs(next);
     // 보낸 메시지는 답을 기다리지 않고 바로 저장한다. 답이 오기 전에 새로고침해도 문장이 남고, 한 번만 남는다 (9차 리뷰 19)
+    const canned = fixedReply?.(text) ?? null;
+    if (canned) {
+      const all: Msg[] = [...next, { role: 'assistant', content: canned, fixed: true }];
+      setMsgs(all);
+      persist(all, typed, userTurnsBefore);
+      return;
+    }
     persist(next, typed, userTurnsBefore);
     await requestReply(next, typed, userTurnsBefore, seenParts);
   };
@@ -301,7 +313,7 @@ export default function ChatPage({
   }, [injectDraft?.n]);
 
   const who = nameOf(character, hub);
-  const firstReplyAt = msgs.findIndex((m) => m.role !== 'user');
+  const firstReplyAt = msgs.findIndex((m) => m.role !== 'user' && !m.fixed);
 
   return (
     <div className={`chat${pendingTarot ? ' tarot-dark' : ''}`}>

@@ -35,10 +35,11 @@ import {
   type Hub,
 } from '../src/lib/ai/chat.js';
 import { PERSONAS, PERSONA_VERSION, isPersonaId, validAge } from '../src/lib/ai/personas.js';
-import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sajuChatSchema, sajuSection, PARTNER_BIRTH_UNKNOWN } from '../src/lib/ai/saju-chat.js';
+import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sajuChatSchema, PARTNER_BIRTH_UNKNOWN } from '../src/lib/ai/saju-chat.js';
 import { toLlmPayload, todayKst, type SajuPayload } from '../src/lib/saju.js';
 import { BadRequest, callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 import { parseBirth, safeSaju } from '../server/birth.js';
+import { SEOHWA_PROMPT_VERSION, seohwaSystem } from '../server/seohwa/prompt.js';
 import { CHARACTER_PROMPTS, EPISODES, PERSONA_V2_VERSION } from '../server/persona-v2/data.js';
 import { NO_REPLY, nextEpisodeState, sanitizeEpisodeState, selectEpisode } from '../server/persona-v2/select.js';
 import { pinFor } from '../server/persona-v2/pins.js';
@@ -97,7 +98,9 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   const v2Id = isV2Id(persona.id) ? persona.id : null;
   const episodes = v2Id ? EPISODES[v2Id] : [];
   const epState = sanitizeEpisodeState(body.episodes, episodes);
-  const version = `${CHAT_PROMPT_VERSION}+${v2Id ? PERSONA_V2_VERSION : PERSONA_VERSION}${saju ? `+${SAJU_CHAT_VERSION}` : ''}`;
+  // 서화는 노션의 시스템 메시지(6.2)를 그대로 쓴다. 다른 캐릭터의 공통 규칙 문단은 붙이지 않는다
+  const seohwa = saju ? seohwaSystem({ history: msgs.slice(0, -1), userText: last.content, saju, memo }) : null;
+  const version = seohwa ? `${SEOHWA_PROMPT_VERSION}+${SAJU_CHAT_VERSION}` : `${CHAT_PROMPT_VERSION}+${v2Id ? PERSONA_V2_VERSION : PERSONA_VERSION}`;
 
   // 안전망: 명백한 현재형 자해·자살 표현 (과거·부정·인용은 제외). 모델을 부르되, 못 부르면 고정 문구로 답한다.
   const strong = strongCrisis(last.content);
@@ -127,7 +130,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   type Out = { category: Category; focus: string; memo: ChatMemo; reply: string; card: Card; evidence?: unknown; episode_use?: EpisodeUse };
   const args = {
     model,
-    system: chatSystem(
+    system: seohwa ? seohwa.system : chatSystem(
       hub,
       safeProfile,
       memo,
@@ -135,7 +138,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
       userTurns,
       persona,
       userAge,
-      saju ? sajuSection(saju) : null,
+      null,
       speech,
       v2Id
         ? {
@@ -186,6 +189,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
     usage: r.usage,
     focus: r.data.focus,
     ...(sajuFix ? { sajuFix } : {}),
+    ...(seohwa ? { stage: seohwa.stage, topic: seohwa.topic } : {}),
     ...(v2Id ? { episode: picked ? { id: picked.episode.id, reason: picked.reason, use } : null } : {}),
   };
   const reply = typeof r.data.reply === 'string' ? r.data.reply.trim() : '';

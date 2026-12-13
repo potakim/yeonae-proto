@@ -402,13 +402,11 @@ export default function SeohwaPage({
         injectDraft={inject}
         topicChips={offering ? undefined : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
+        fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : null)}
         afterLastReply={(lastUser) =>
           !obangSkip && asksObang(lastUser) ? (
-            // 대화 중 직접 요청: 언급만으로 뽑기 화면을 열지 않고 뜻을 한 번 묻는다
+            // 대화 중 직접 요청: 언급만으로 뽑기 화면을 열지 않는다. 서화의 확인 대사는 고정 문구로 이미 말풍선에 들어갔다 (fixedReply)
             <div className="obang-ask">
-              <div className="chat-row">
-                <div className="chat-bubble">{obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday}</div>
-              </div>
               <div className="chip-row">
                 {obang?.today ? (
                   <>

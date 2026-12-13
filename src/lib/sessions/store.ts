@@ -21,6 +21,8 @@ export interface StoredMsg {
   safety?: boolean;
   /** "답장하지 마"처럼 답을 받지 않기로 한 사용자 메시지 (다시 열어도 '답변 다시 받기'를 띄우지 않는다) */
   noReply?: boolean;
+  /** 화면이 넣은 고정 대사 (모델의 답이 아님) */
+  fixed?: boolean;
   tarot?: { index: number; name: string; reversed: boolean };
 }
 

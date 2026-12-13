@@ -1,0 +1,68 @@
+/**
+ * 서화 답변 프롬프트 (노션 서화 6.1·6.2).
+ *  - 시스템 메시지의 본문은 노션의 JSON 원문 그대로다 (knowledge/seohwa/system_prompt.json). 손으로 고치지 않는다.
+ *  - 그 뒤에 앱이 붙이는 것은 두 가지뿐이다: 출력 형식(앱이 받아야 하는 JSON 필드)과 이번 요청의 값(stage, 사주 계산 결과 등).
+ *  - 고정 대사(첫인사·달 인사·오방기·글자 기본 풀이)는 모델을 부르지 않는다. 여기는 사용자가 실제로 보낸 고민에 답할 때만 온다.
+ */
+import system from '../knowledge/seohwa/system_prompt.json' with { type: 'json' };
+import { MAX_EVIDENCE, sajuBrief } from '../../src/lib/ai/saju-chat.js';
+import type { ChatMemo } from '../../src/lib/ai/chat.js';
+import type { SajuPayload } from '../../src/lib/saju.js';
+import { OBANG_LINES } from '../../src/lib/seohwa/obang.js';
+
+export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-13.1';
+
+/** 지금 화면에 구현된 단계만 쓴다. 나머지(daily, profile, compatibility, talisman_*, resume)는 해당 기능이 들어올 때 연다 */
+export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage';
+export type SeohwaTopic = 'reunion' | 'love_outlook' | 'dohwa' | null;
+
+/** 화면이 넣은 고정 대사 (모델의 답이 아니다) — 첫 답인지 셀 때 뺀다 */
+const FIXED_LINES: string[] = [OBANG_LINES.askToday, OBANG_LINES.already];
+
+export function stageOf(history: { role: 'user' | 'assistant'; content: string }[], userText: string): SeohwaStage {
+  if (/결혼운|언제\s*결혼|몇\s*(살|년)에?\s*결혼|배우자|결혼\s*(시기|생활)/.test(userText)) return 'marriage';
+  const answered = history.some((m) => m.role === 'assistant' && !FIXED_LINES.includes(m.content.trim()));
+  return answered ? 'follow_up' : 'first_answer';
+}
+export function topicOf(userText: string): SeohwaTopic {
+  if (/재회|다시\s*만나|헤어진|전\s*(남친|여친|애인|연인)/.test(userText)) return 'reunion';
+  if (/도화|매력/.test(userText)) return 'dohwa';
+  if (/연애운|새\s*인연|인연이\s*언제|언제\s*(생|만나)|좋은\s*사람/.test(userText)) return 'love_outlook';
+  return null;
+}
+/** 두 사람의 사주를 같이 봐 달라는 말 (화면의 asksCompat 과 같은 기준) */
+const COMPAT = /궁합|둘의 사주|두 사람.{0,8}(사주|같이 봐|맞는지)|우리 둘.{0,8}(사주|맞)/;
+
+const APP_CONTRACT = `
+[앱 연결 규칙 — 위 JSON 이 서화의 시스템 메시지이고, 아래는 앱이 답을 받기 위해 붙인 형식이다. 위 내용과 어긋나면 위가 우선한다]
+- 출력은 정해진 JSON 하나다. reply 에는 말풍선에 들어갈 대사만 쓴다. 제목·번호·기호·필드 이름을 대사에 넣지 않는다.
+- category: 이번 사용자 말의 분류. normal(평소) / crisis(사용자 본인이나 주변 사람의 자해·자살 의사가 지금 있음) / harm_others(누군가를 해치겠다는 말) / violence_victim(폭력·협박·스토킹·강압적 통제를 당함) / harmful_request(몰래 위치·폰·계정 확인, 미행, 차단 우회 연락) / sexual(성적인 요청). 이별·서운함·슬픔만으로는 normal 이다.
+- 전화번호와 기관 이름은 쓰지 않는다. 필요한 연락처는 앱이 네 답 끝에 문장으로 붙인다. 네 답은 그 문장 없이도 자연스럽게 끝나야 한다.
+- focus: 사용자 마지막 말의 요지 한 줄 (사용자에게 보이지 않는다).
+- memo: request.memo 를 이번 사용자 말까지 반영해 다시 쓴다. 사용자가 직접 말한 사실만 적는다. situation 은 솔로/썸/연애중/이별/재회 고민/기타/모름, facts 는 각 60자 이내 최대 6개, pref 는 사용자가 요청한 말투·호칭만.
+- card: 항상 "none".
+- evidence: 이번 답에서 실제로 근거로 쓴 사주 항목만 1~${MAX_EVIDENCE}개. 사주 얘기를 하지 않은 답은 빈 배열. dayMaster 일간 / strength 신강·신약 / elements 오행 분포 / tenGods 십신 / dayPillar 일주 / relations 합·충·형·해 / stars 신살 / luck 대운 / annual 세운 / monthly 월운. 화면이 그 항목의 실제 값을 카드로 보여 주므로 대사에 사주 글자를 길게 나열하지 않는다.
+- request.saju_context 가 앱이 전달한 계산 결과다. 사용자가 다른 글자를 말해도 이 값을 바꾸지 않는다. 필드 이름(tenGodCounts 등)을 대사에 쓰지 않는다. strength 는 간이 판정이라 '~한 편'으로만 말한다.
+- request.compatibility_requested 가 true 면: 두 사람의 계산 결과가 아직 없다. 궁합을 추정하지 말고, 상대 정보는 앱이 답 아래에 선택지로 받는다는 전제로 짧게 답한다. 메뉴나 버튼 이름을 말하지 않는다.
+- request.marriage_scope 가 "summary" 면 결혼운은 요약(시기의 흐름과 배우자 특징)만 답한다. 연도별 근거가 saju_context 에 없으면 후보 연도를 말하지 않는다.`;
+
+export interface SeohwaRequest {
+  history: { role: 'user' | 'assistant'; content: string }[];
+  userText: string;
+  saju: SajuPayload;
+  memo: ChatMemo;
+}
+
+export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaStage; topic: SeohwaTopic } {
+  const stage = stageOf(r.history, r.userText);
+  const topic = stage === 'marriage' ? null : topicOf(r.userText);
+  const request = {
+    stage,
+    ...(topic ? { topic } : {}),
+    saju_context: { verified_reading: sajuBrief(r.saju), birth_time_known: r.saju.input.hourKnown },
+    ...(COMPAT.test(r.userText) ? { compatibility_requested: true } : {}),
+    ...(stage === 'marriage' ? { marriage_scope: 'summary' } : {}),
+    memo: r.memo,
+  };
+  return { system: `${JSON.stringify(system)}\n${APP_CONTRACT}\n\n<request>\n${JSON.stringify(request)}\n</request>`, stage, topic };
+}
