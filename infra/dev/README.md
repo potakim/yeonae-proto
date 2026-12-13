@@ -23,7 +23,7 @@ GIT_SSH_COMMAND="ssh -i ~/.ssh/yeonae_deploy" git clone -b feat/ncp-server git@g
 cd yeonae-proto/infra/dev
 
 ./init-env.sh                        # DB 비밀번호·암호화 키·접근 코드를 서버 안에서 만든다
-nano .env                            # ANTHROPIC_API_KEY (또는 클로바 키), SITE_DOMAIN 을 직접 넣는다
+nano .env                            # ANTHROPIC_API_KEY (또는 클로바 키), SITE_DOMAIN, ACME_EMAIL 을 직접 넣는다
 docker compose --profile https up -d --build   # DB → 마이그레이션 → API → HTTPS 앞단 순서로 뜬다
 docker compose ps
 docker compose logs migrate api caddy --tail 30

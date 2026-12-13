@@ -17,6 +17,8 @@ INTERPRET_ACCESS_CODE=$(openssl rand -hex 16)
 # 아래는 직접 채운다 (nano .env)
 # HTTPS 로 열 도메인 (예: yeonae.kro.kr). 이 도메인의 A 레코드가 이 서버의 공인 IP 를 가리켜야 한다
 SITE_DOMAIN=
+# 인증서 발급 기관에 등록할 연락처 이메일 (HTTPS 를 쓸 때 필수)
+ACME_EMAIL=
 ANTHROPIC_API_KEY=
 LLM_PROVIDER=
 CLOVA_STUDIO_API_KEY=

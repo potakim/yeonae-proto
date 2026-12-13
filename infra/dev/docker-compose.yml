@@ -47,6 +47,7 @@ services:
     profiles: ["https"]
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
       - "80:80"
       - "443:443"
