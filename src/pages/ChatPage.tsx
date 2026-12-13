@@ -3,6 +3,7 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
+import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
@@ -276,6 +277,19 @@ export default function ChatPage({
     await requestReply(next, typed, userTurnsBefore, seenParts);
   };
 
+  // 궁합 결과의 부적 제안 상태를 그 결과(말풍선)에 저장한다. 상담 턴과 무관하다
+  const talismanFor = (i: number) => ({
+    // 자동 제안은 방금 만든 결과(대화의 마지막 말풍선)에서만, 같은 상담에서 거절한 적이 없을 때만 한다
+    auto: i === msgs.length - 1 && !msgs.some((m) => m.compat?.talisman?.state === 'dismissed'),
+    suggest: () => postApi<TalismanSuggestRes>('/api/talisman', { partnerLabel: msgs[i].compat?.label, messages: msgs.slice(0, i + 1).map(({ role, content }) => ({ role, content })) }),
+    onChange: (next: TalismanState) =>
+      setMsgs((cur) => {
+        const all = cur.map((m, k) => (k === i && m.compat ? { ...m, compat: { ...m.compat, talisman: next } } : m));
+        store.updateSession(session.id, { messages: all });
+        return all;
+      }),
+  });
+
   /** 마지막 사용자 메시지에 대한 답을 받는다. 다시 받을 때도 사용자 메시지는 늘지 않는다 */
   const requestReply = async (next: Msg[], typed: string, userTurnsBefore: number, seenParts?: number) => {
     setLoading(true);
@@ -425,7 +439,7 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              {m.compat ? <CompatCard data={m.compat} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
+              {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">

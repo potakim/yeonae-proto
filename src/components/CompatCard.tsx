@@ -1,11 +1,16 @@
 import SaveAnalysisButton from './SaveAnalysisButton';
 import { josa } from '../lib/compat/compat';
+import TalismanOffer, { type TalismanState, type TalismanSuggestRes } from './TalismanOffer';
 
 /** 채팅 안에 남는 궁합 결과 (대화 기록에 함께 저장된다). 풀이 문장은 서화의 궁합 단계 답변이다 */
 export interface CompatCardData {
   label: string;
   score: number;
   grade: string;
+  /** 결과 ID — 부적 제안 상태를 이 결과에 묶는다 (이전에 저장된 결과에는 없다) */
+  id?: string;
+  /** 부적 제안·선택 상태 (노션 서화 1.7.5) */
+  talisman?: TalismanState;
   /** 서화의 풀이 */
   text?: string;
   // 이전 형식(2026-12-14 이전에 저장된 결과)
@@ -39,7 +44,18 @@ export function handoffDraftOf(d: CompatCardData): string {
  * 궁합 결과 (노션 서화 1.5·1.6): 채팅 안에서 결과를 보고 같은 방에서 이어 간다.
  * 하단 행동: 서화에게 더 물어보기(초안만 채움) · 기훈과 우리 둘의 차이 풀어보기(전달 내용 확인 후 이동) · 결과 저장
  */
-export default function CompatCard({ data, onAsk, onHandoff }: { data: CompatCardData; onAsk?: () => void; onHandoff?: () => void }) {
+export default function CompatCard({
+  data,
+  onAsk,
+  onHandoff,
+  talisman,
+}: {
+  data: CompatCardData;
+  onAsk?: () => void;
+  onHandoff?: () => void;
+  /** 부적 제안 (서화 궁합 결과에만). auto: 이 결과에서 자동 제안을 해도 되는지 */
+  talisman?: { auto: boolean; suggest: () => Promise<TalismanSuggestRes>; onChange: (next: TalismanState) => void };
+}) {
   const text = compatTextOf(data);
   return (
     <article className="compat-card" aria-label={`${withLabel(data.label)} 궁합`}>
@@ -78,6 +94,7 @@ export default function CompatCard({ data, onAsk, onHandoff }: { data: CompatCar
         summary={`궁합 ${data.score}점(${data.grade}). ${text.replace(/\s+/g, ' ')}`}
         data={{ score: data.score, grade: data.grade }}
       />
+      {talisman && data.id && <TalismanOffer value={data.talisman} auto={talisman.auto} suggest={talisman.suggest} onChange={talisman.onChange} />}
       <p className="hint">AI가 사주 계산값을 바탕으로 쓴 풀이예요. 재미와 참고용으로 봐 주세요.</p>
     </article>
   );

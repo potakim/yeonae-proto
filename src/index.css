@@ -4351,3 +4351,55 @@ button.chart-cell {
   font-size: 12px;
   line-height: 1.4;
 }
+/* ── 궁합 결과 아래 부적 제안 */
+.talisman-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fbf3dc;
+  border: 1px solid #ead9a6;
+}
+.talisman-offer.quiet {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.talisman-line {
+  font-weight: 600;
+}
+.talisman-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.talisman-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.talisman-group strong {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.talisman-name {
+  font-size: 16px;
+  color: #a3271c;
+}
+.talisman-concern {
+  font-size: 13px;
+  color: var(--text-3);
+}
+.talisman-wish {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.talisman-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

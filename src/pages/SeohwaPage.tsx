@@ -181,7 +181,7 @@ export default function SeohwaPage({
       const history = ((session ? store.getSession(session.id) : undefined)?.messages ?? []).map(({ role, content }) => ({ role, content }));
       type Res = { reply: string; safety: unknown; compat?: { label: string; score: number; grade: string } };
       const r = await postApi<Res>('/api/chat', { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${withLabel(name)} 궁합을 봐줘.` }] });
-      const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply } } : { role: 'assistant' as const, content: r.reply };
+      const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply, id: crypto.randomUUID() } } : { role: 'assistant' as const, content: r.reply };
       setAppend((v) => ({ items: [item], n: v.n + 1 }));
       setCompatOpen(false);
       setCompatAsk('dismissed');

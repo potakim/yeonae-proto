@@ -122,8 +122,8 @@ describe('API 서버', () => {
     expect(res.headers.get('x-request-id')).toBeTruthy();
   });
 
-  it('기존 여섯 개 주소가 모두 연결돼 있다', () => {
-    expect(Object.keys(ROUTES).sort()).toEqual(['chat', 'compat', 'fortune', 'kakao', 'personality', 'tarot']);
+  it('/api 주소 일곱 개가 모두 연결돼 있다', () => {
+    expect(Object.keys(ROUTES).sort()).toEqual(['chat', 'compat', 'fortune', 'kakao', 'personality', 'talisman', 'tarot']);
   });
 
   it('GET 은 핸들러가 405 로 답하고, 없는 주소는 404', async () => {

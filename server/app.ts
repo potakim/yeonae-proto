@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { handleChat } from '../api/chat.js';
 import { handleCompat } from '../api/compat.js';
+import { handleTalisman } from '../api/talisman.js';
 import { handleFortune } from '../api/fortune.js';
 import { handleKakao } from '../api/kakao.js';
 import { handlePersonality } from '../api/personality.js';
@@ -28,6 +29,7 @@ export const ROUTES: Record<string, Handler> = {
   kakao: handleKakao,
   personality: handlePersonality,
   tarot: handleTarot,
+  talisman: handleTalisman,
 };
 
 export interface AppOptions {
