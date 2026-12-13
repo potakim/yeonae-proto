@@ -608,7 +608,7 @@ describe('/v1 상담 기억 (노션 최종기획안 1.9·1.9.1·1.9.2)', () => {
     expect((await s.call('GET', '/v1/memories', t)).body!.items).toEqual([]);
   });
 
-  it('서화의 재방문 질문: 켜져 있고 다른 방의 최근 기억에 주제가 있을 때만 그 주제로 묻는다', async () => {
+  it('서화의 고민 질문: 켜져 있고 다른 방의 최근 기억에 주제가 있을 때만 그 주제로 묻는다', async () => {
     const t = await s.actor();
     const other = '22222222-2222-4222-8222-222222222222';
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBeNull();
@@ -616,7 +616,8 @@ describe('/v1 상담 기억 (노션 최종기획안 1.9·1.9.1·1.9.2)', () => {
     await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'hub-f', situation: '연애중', concern: '자주 다툼' });
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBe('오늘은 다퉜던 일 때문에 왔니?');
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${REF}`, t)).body!.question).toBeNull(); // 같은 방의 기억은 쓰지 않는다
-    expect((await s.call('GET', `/v1/seohwa/opening?visit=first&room=${other}`, t)).body!.question).toBeNull();
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=first&room=${other}`, t)).body!.question).toBe('오늘은 다퉜던 일 때문에 왔니?'); // 첫 방문에도 쓴다
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}&fresh=1`, t)).body!.question).toBeNull(); // 새 고민에는 쓰지 않는다
     await s.call('PUT', '/v1/settings/memory', t, { on: false });
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBeNull();
   });

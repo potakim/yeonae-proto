@@ -233,7 +233,7 @@ export default function SeohwaPage({
       const all = store.listSessions(character.id);
       const first = all.length <= 1 || [...all].sort((a, b) => a.createdAt - b.createdAt)[0].id === roomId;
       const branch = calc(birth.input)?.detail.dayHanja[1] ?? null;
-      void fetchOpening(store, first ? 'first' : 'return', branch, roomId).then((r) => {
+      void fetchOpening(store, first ? 'first' : 'return', branch, roomId, !!savedOpening(`${roomId}#fresh`)).then((r) => {
         if (!alive || !r) return;
         saveOpening(roomId, r.lines);
         setOpening(r.lines);
@@ -537,7 +537,9 @@ export default function SeohwaPage({
               <button
                 onClick={() => {
                   setResumeChoice(false);
-                  onSession(store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
+                  const fresh = store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
+                  saveOpening(`${fresh.id}#fresh`, ['1']); // 새 고민: 이전 사연으로 묻지 않는다
+                  onSession(fresh);
                 }}
               >
                 새로운 고민 이야기하기

@@ -566,11 +566,11 @@ export function createV1(options: V1Options) {
     const branch = c.req.query('branch');
     const visit = c.req.query('visit') === 'return' ? 'return' : 'first';
     const base = seohwaOpening(now().getTime(), visit, isBranch(branch) ? branch : null);
-    // 재방문의 고민 질문: 상담 기억이 켜져 있고, 다른 방에서 만든 가장 최근 기억의 주제가 있을 때만 그 주제로 묻는다.
-    // 꺼짐·미선택·기억 없음·모르는 주제면 화면의 기본 질문을 쓴다 (노션 서화 6.3 의 5번)
+    // 고민 질문: 상담 기억이 켜져 있고, 다른 방에서 만든 가장 최근 기억의 주제가 있을 때만 그 주제로 묻는다 (첫 방문·재방문 모두).
+    // '새로운 고민 이야기하기'로 연 방(fresh)·꺼짐·미선택·기억 없음·모르는 주제면 화면의 기본 질문을 쓴다 (노션 서화 6.3 의 5번)
     const room = c.req.query('room');
     let question: string | null = null;
-    if (visit === 'return' && (await memoryOnSince(c.get('actorId')))) {
+    if (c.req.query('fresh') !== '1' && (await memoryOnSince(c.get('actorId')))) {
       const [row] = await db.select().from(memories).where(and(eq(memories.actorId, c.get('actorId')), isUuid(room) ? ne(memories.roomRef, room) : sql`true`)).orderBy(desc(memories.lastAt)).limit(1);
       question = concernQuestion(row?.topic ?? null);
     }
