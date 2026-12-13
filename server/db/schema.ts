@@ -144,6 +144,20 @@ export const seohwaReadings = pgTable(
   (t) => [primaryKey({ columns: [t.actorId, t.kind, t.period] })],
 );
 
+/** 발급한 디지털 부적 */
+export const talismans = pgTable('talismans', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  requestId: uuid('request_id').notNull(),
+  compatRef: uuid('compat_ref'),
+  talismanId: text('talisman_id').notNull(),
+  name: text('name').notNull(),
+  hanja: text('hanja').notNull(),
+  contentEnc: bytea('content_enc').notNull(),
+  paid: integer('paid').notNull().default(0),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
 /** 상담 기억: 방마다 최신 요약 한 건 (고민 주제·관계 상황 요약·마지막 상담 시각) */
 export const memories = pgTable('memories', {
   id: uuid('id').primaryKey(),
@@ -169,4 +183,6 @@ export const actorSettings = pgTable('actor_settings', {
   credits: integer('credits').notNull().default(0),
   /** 시험용 로그인으로 회원이 된 이용자 */
   devMember: boolean('dev_member').notNull().default(false),
+  compatFreeUsed: boolean('compat_free_used').notNull().default(false),
+  talismanFreeUsed: boolean('talisman_free_used').notNull().default(false),
 });

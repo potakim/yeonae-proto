@@ -4,6 +4,8 @@ import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
+import { requestLogin, setAccount, type Account } from '../lib/auth-client';
+import { LOGIN_LINES } from '../data/pricing';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
 import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, practiceHeader } from '../data/practice';
@@ -297,11 +299,31 @@ export default function ChatPage({
     await requestReply(next, typed, userTurnsBefore, seenParts);
   };
 
+  const talismanReq = useRef<string | null>(null);
   // 궁합 결과의 부적 제안 상태를 그 결과(말풍선)에 저장한다. 상담 턴과 무관하다
   const talismanFor = (i: number) => ({
     // 자동 제안은 방금 만든 결과(대화의 마지막 말풍선)에서만, 같은 상담에서 거절한 적이 없을 때만 한다
     auto: i === msgs.length - 1 && !msgs.some((m) => m.compat?.talisman?.state === 'dismissed'),
     suggest: () => postApi<TalismanSuggestRes>('/api/talisman', { partnerLabel: msgs[i].compat?.label, messages: msgs.slice(0, i + 1).map(({ role, content }) => ({ role, content })) }),
+    // 발급: 로그인 확인 → (유료면 비용 확인) → 서버가 뜻풀이를 만들고 저장하면서 무료분 또는 크레딧을 한 번 쓴다
+    issue: async (input: { talismanId: string; wish: string; concern: string; confirm: boolean }) => {
+      if (!(await requestLogin(LOGIN_LINES.talisman))) return { cancelled: true as const };
+      const f = (store as { feature?: <T>(m: 'POST', p: string, b: unknown) => Promise<T> | null }).feature;
+      talismanReq.current ??= crypto.randomUUID();
+      try {
+        const r = await f?.call(store, 'POST', '/v1/seohwa/talismans', { ...input, requestId: talismanReq.current, compatRef: msgs[i].compat?.id });
+        if (!r) return { error: '서버에 연결되지 않았어요.' };
+        const out = r as { talisman: { id: string; meaning: string; action: string; paid: number }; account: Partial<Account> };
+        talismanReq.current = null;
+        setAccount(out.account);
+        return { issued: { id: out.talisman.id, meaning: out.talisman.meaning, action: out.talisman.action, paid: out.talisman.paid } };
+      } catch (e) {
+        const err = e as { code?: string; data?: { price?: number; credits?: number }; message?: string };
+        if (err.code === 'payment_required' || err.code === 'insufficient_credits') return { pay: { price: err.data?.price ?? 0, credits: err.data?.credits ?? 0 } };
+        return { error: err.message ?? '발급하지 못했어요. 다시 시도해 주세요.' };
+      }
+    },
+    onContinue: () => setInput(input || '이 부적에 담은 마음을 어떻게 지켜 가면 좋을까?'),
     onChange: (next: TalismanState) =>
       setMsgs((cur) => {
         const all = cur.map((m, k) => (k === i && m.compat ? { ...m, compat: { ...m.compat, talisman: next } } : m));

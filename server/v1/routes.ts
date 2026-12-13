@@ -13,7 +13,10 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings } from '../db/schema.js';
+import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings, talismans } from '../db/schema.js';
+import { talismanCreate } from '../../api/talisman.js';
+import { MAX_WISH, talismanOf } from '../../src/data/seohwa/talismans.js';
+import { COMPAT_PRICE, TALISMAN_PRICE, LOGIN_LINES } from '../../src/data/pricing.js';
 import { MAX_MEMORY_SUMMARY, MEMORY_TOPICS, memorySummaryOf, memoryTopicOf, type MemoryItem } from '../../src/lib/memory.js';
 import { READING_ASK, READING_KINDS, readingKindOf, type ReadingKind } from '../../src/lib/seohwa/reading.js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
@@ -480,6 +483,84 @@ export function createV1(options: V1Options) {
     return { member: actor?.kind === 'member', dev: !!row?.dev, credits: row?.credits ?? 0, devLogin: devLoginOn(env) };
   };
   v1.get('/account', async (c) => c.json(await accountOf(c.get('actorId'))));
+  /** 로그인이 필요한 기능의 공통 응답. 화면은 이 코드를 받으면 로그인 안내 시트를 연다 */
+  const loginRequired = (c: Ctx, message: string) => c.json({ error: message, code: 'login_required' }, 403);
+  /** 유료 확인이 필요하다: 비용과 잔액을 먼저 보여 주고, 사용자가 확정(confirm)한 요청만 실행한다 */
+  const paymentRequired = (c: Ctx, price: number, credits: number) => c.json({ error: credits < price ? '크레딧이 부족해요.' : '이용 조건을 확인해 주세요.', code: credits < price ? 'insufficient_credits' : 'payment_required', price, credits }, 402);
+  /**
+   * 무료 1회 또는 크레딧으로 한 번 쓴다. 결과가 정상 저장되는 트랜잭션 안에서 부른다 → 실패하면 함께 되돌아간다.
+   * 돌려주는 값은 차감한 크레딧(무료면 0). 잔액이 모자라면 null.
+   */
+  const charge = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], actorId: string, free: 'compatFreeUsed' | 'talismanFreeUsed', price: number): Promise<number | null> => {
+    await tx.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+    const freed = await tx.update(actorSettings).set({ [free]: true }).where(and(eq(actorSettings.actorId, actorId), eq(actorSettings[free], false))).returning({ id: actorSettings.actorId });
+    if (freed.length) return 0;
+    const paid = await tx.update(actorSettings).set({ credits: sql`${actorSettings.credits} - ${price}` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.credits} >= ${price}`)).returning({ id: actorSettings.actorId });
+    return paid.length ? price : null;
+  };
+  const freeLeft = async (actorId: string, free: 'compatFreeUsed' | 'talismanFreeUsed') => {
+    const [row] = await db.select().from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    return !(row?.[free] ?? false);
+  };
+
+  // ── 서화 기본 궁합 (노션 서화 1.5·4절): 결과 요청 시 로그인, 계정 최초 1회 무료, 이후 5크레딧. 정상 결과일 때만 쓴다
+  v1.post('/seohwa/compat', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 30_000);
+    if (body instanceof Response) return body;
+    const account = await accountOf(actorId);
+    if (!account.member) return loginRequired(c, LOGIN_LINES.compat);
+    const free = await freeLeft(actorId, 'compatFreeUsed');
+    // 유료라면 비용 확인 전에는 실행하지 않는다
+    if (!free && (body.confirm !== true || account.credits < COMPAT_PRICE)) return paymentRequired(c, COMPAT_PRICE, account.credits);
+    const headers = new Headers({ 'content-type': 'application/json' });
+    for (const name of ['x-access-code', 'x-forwarded-for', 'x-real-ip']) {
+      const value = c.req.header(name);
+      if (value) headers.set(name, value);
+    }
+    const response = await handleChat(new Request('http://internal/api/chat', { method: 'POST', headers, body: JSON.stringify({ character: 'seohwa', birth: body.birth, partner: body.partner, messages: body.messages }) }), { ...options.deps, env, now });
+    if (!response.ok) return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    const out = (await response.json()) as { reply?: string; safety?: unknown; compat?: unknown };
+    // 안전 안내로 답했거나 궁합 결과가 없으면 무료분·크레딧을 쓰지 않는다
+    if (out.safety || !out.compat || !out.reply) return c.json({ ...out, charged: null, account });
+    const charged = await db.transaction((tx) => charge(tx, actorId, 'compatFreeUsed', COMPAT_PRICE));
+    if (charged === null) return paymentRequired(c, COMPAT_PRICE, (await accountOf(actorId)).credits);
+    return c.json({ reply: out.reply, compat: out.compat, safety: null, charged, account: await accountOf(actorId) });
+  });
+
+  // ── 디지털 부적 발급 (노션 서화 1.7.4~1.7.6): 로그인 계정 최초 1회 무료, 이후 신규 발급당 2크레딧. 같은 요청은 같은 결과를 돌려준다
+  const talismanDto = (t: typeof talismans.$inferSelect) => ({ id: t.id, talismanId: t.talismanId, name: t.name, hanja: t.hanja, paid: t.paid, createdAt: t.createdAt.toISOString(), ...openJson<{ wish: string; meaning: string; action: string }>(keyring, t.contentEnc, `talismans.content|${t.id}`) });
+  v1.get('/seohwa/talismans', async (c) => c.json({ items: (await db.select().from(talismans).where(eq(talismans.actorId, c.get('actorId'))).orderBy(desc(talismans.createdAt))).map(talismanDto) }));
+  v1.post('/seohwa/talismans', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 2000);
+    if (body instanceof Response) return body;
+    const type = talismanOf(body.talismanId);
+    const wish = typeof body.wish === 'string' ? body.wish.replace(/\s+/g, ' ').trim().slice(0, MAX_WISH) : '';
+    if (!isUuid(body.requestId) || !type || !wish) return fail(c, 400, '부적과 소망을 확인해 주세요.');
+    const account = await accountOf(actorId);
+    if (!account.member) return loginRequired(c, LOGIN_LINES.talisman);
+    const [dup] = await db.select().from(talismans).where(and(eq(talismans.actorId, actorId), eq(talismans.requestId, body.requestId)));
+    if (dup) return c.json({ talisman: talismanDto(dup), account, replayed: true });
+    const free = await freeLeft(actorId, 'talismanFreeUsed');
+    if (!free && (body.confirm !== true || account.credits < TALISMAN_PRICE)) return paymentRequired(c, TALISMAN_PRICE, account.credits);
+    // 발급 직전에 소망을 다시 살핀다. 상대를 통제하려는 소망이나 위험 신호가 있으면 발급하지 않고 차감도 없다
+    const made = await talismanCreate({ talismanId: type.id, wish, concern: typeof body.concern === 'string' ? body.concern.slice(0, 80) : '' }, env, options.deps);
+    if (made instanceof Response) return new Response(made.body, { status: made.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    if (!made.safe) return c.json({ error: '이 소망으로는 부적을 쓰기 어려워요. 상대의 마음을 바꾸는 것이 아니라 내 마음과 행동을 담는 소망으로 고쳐 주세요.', code: 'wish_rejected' }, 409);
+    const id = crypto.randomUUID();
+    const saved = await db.transaction(async (tx) => {
+      const charged = await charge(tx, actorId, 'talismanFreeUsed', TALISMAN_PRICE);
+      if (charged === null) return null;
+      const [row] = await tx
+        .insert(talismans)
+        .values({ id, actorId, requestId: body.requestId as string, compatRef: isUuid(body.compatRef) ? body.compatRef : null, talismanId: type.id, name: type.name, hanja: type.hanja, contentEnc: sealJson(keyring, { wish, meaning: made.meaning, action: made.action }, `talismans.content|${id}`), paid: charged, createdAt: now() })
+        .returning();
+      return row;
+    });
+    if (!saved) return paymentRequired(c, TALISMAN_PRICE, (await accountOf(actorId)).credits);
+    return c.json({ talisman: talismanDto(saved), account: await accountOf(actorId), replayed: false }, 201);
+  });
   // 시험용 로그인: 지금 이용자를 회원으로 바꾼다. 처음 한 번만 시험용 크레딧을 준다. 토스 로그인이 붙으면 이 주소는 없앤다
   v1.post('/dev/login', async (c) => {
     if (!devLoginOn(env)) return fail(c, 404, '없는 주소예요.');

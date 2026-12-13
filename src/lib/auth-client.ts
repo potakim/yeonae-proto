@@ -75,7 +75,8 @@ export const useLoginAsk = (): LoginAsk | null =>
   );
 /** 이미 로그인했으면 시트를 건너뛴다. 취소·실패해도 호출한 쪽의 입력·초안·화면 위치는 그대로다 */
 export function requestLogin(message: string, action?: string): Promise<boolean> {
-  if (account.member) return Promise.resolve(true);
+  // 로그인 수단이 없는 곳(서버 없는 미리보기 등)에서는 막지 않는다. 시험 서버·실서비스에서는 로그인 수단이 있다
+  if (account.member || !account.devLogin) return Promise.resolve(true);
   ask?.resolve(false);
   return new Promise((resolve) => setAsk({ message, action, resolve }));
 }

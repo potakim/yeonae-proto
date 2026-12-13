@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 13개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 14개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -902,6 +902,78 @@ describe('/v1 시험용 로그인과 크레딧 (2026-12-14 결정)', () => {
     expect((await s.call('POST', '/v1/dev/login', t, undefined, h)).body).toMatchObject({ member: true, credits: 100 });
     expect((await s.app.request('/healthz')).ok).toBe(true);
     expect(((await (await s.app.request('/healthz')).json()) as { devLogin: boolean }).devLogin).toBe(true);
+  });
+});
+
+describe('/v1 서화 궁합·부적의 로그인과 이용 조건 (노션 서화 1.5·1.7·4절)', () => {
+  const h = { 'x-access-code': 'code' };
+  const birth = { year: 1990, month: 5, day: 20, hour: 9, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female' };
+  const partner = { label: '지훈', birth: { year: 1988, month: 3, day: 15, hour: null, minute: 0, isLunar: false, isLeapMonth: false, gender: 'male' } };
+  let mode: 'normal' | 'safety' | 'reject' = 'normal';
+  let calls = 0;
+  const open = async () => {
+    mode = 'normal';
+    calls = 0;
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        if (String(args.system).includes('"stage":"talisman_create"')) return { text: JSON.stringify({ category: mode === 'reject' ? 'harmful_request' : 'normal', meaning: mode === 'reject' ? '' : '서로 끝까지 듣자는 뜻을 담았어.', action: mode === 'reject' ? '' : '오늘 한 번은 끝까지 들어 보게.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        return { text: JSON.stringify({ category: mode === 'safety' ? 'violence_victim' : 'normal', focus: 'f', memo: { situation: '모름', concern: '', partner: '', facts: [] }, reply: '자네와 지훈은 기대는 데가 있구나.', card: 'none', evidence: [] }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    return { s, t, post: (path: string, body: unknown) => s.call('POST', path, t, body, h) };
+  };
+  const compatBody = { birth, partner, messages: [{ role: 'user', content: '지훈과의 궁합을 봐줘.' }] };
+
+  it('궁합: 비로그인은 로그인 요청, 회원은 최초 1회 무료, 이후에는 비용을 확인한 요청만 5크레딧으로 실행한다', async () => {
+    const { post } = await open();
+    expect((await post('/v1/seohwa/compat', compatBody)).body).toMatchObject({ code: 'login_required', error: '로그인하면 첫 궁합 풀이를 무료로 볼 수 있어요.' });
+    expect(calls).toBe(0);
+    await post('/v1/dev/login', undefined);
+    const first = await post('/v1/seohwa/compat', compatBody);
+    expect(first.body).toMatchObject({ charged: 0, compat: { label: '지훈' }, account: { credits: 100 } });
+    // 두 번째: 확인 전에는 모델을 부르지 않는다
+    const ask = await post('/v1/seohwa/compat', compatBody);
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'payment_required', price: 5, credits: 100 });
+    expect(calls).toBe(1);
+    const paid = await post('/v1/seohwa/compat', { ...compatBody, confirm: true });
+    expect(paid.body).toMatchObject({ charged: 5, account: { credits: 95 } });
+  });
+
+  it('궁합: 안전 안내로 답한 경우에는 무료분도 크레딧도 쓰지 않는다', async () => {
+    const { post, s, t } = await open();
+    await post('/v1/dev/login', undefined);
+    mode = 'safety';
+    expect((await post('/v1/seohwa/compat', compatBody)).body!.charged).toBeNull();
+    mode = 'normal';
+    expect((await post('/v1/seohwa/compat', compatBody)).body!.charged).toBe(0);
+    expect((await s.call('GET', '/v1/account', t, undefined, h)).body!.credits).toBe(100);
+  });
+
+  it('부적: 로그인 계정 최초 1회 무료, 이후 2크레딧. 같은 요청은 같은 결과이고, 받을 수 없는 소망은 발급도 차감도 하지 않는다', async () => {
+    const { post, s, t } = await open();
+    const req = (requestId: string, more: Record<string, unknown> = {}) => post('/v1/seohwa/talismans', { requestId, talismanId: '0001', wish: '서로의 말을 끝까지 듣고 싶어요', concern: '자주 다툼', ...more });
+    const R1 = '77777777-7777-4777-8777-777777777771';
+    expect((await req(R1)).body!.code).toBe('login_required');
+    await post('/v1/dev/login', undefined);
+    expect((await post('/v1/seohwa/talismans', { requestId: R1, talismanId: '9999', wish: 'x' })).status).toBe(400);
+    const first = await req(R1);
+    expect(first.status).toBe(201);
+    expect(first.body!.talisman).toMatchObject({ talismanId: '0001', name: '화합부', hanja: '和合符', wish: '서로의 말을 끝까지 듣고 싶어요', meaning: '서로 끝까지 듣자는 뜻을 담았어.', paid: 0 });
+    expect((await req(R1)).body).toMatchObject({ replayed: true });
+    const R2 = '77777777-7777-4777-8777-777777777772';
+    expect((await req(R2)).body).toMatchObject({ code: 'payment_required', price: 2, credits: 100 });
+    mode = 'reject';
+    expect((await req(R2, { confirm: true })).body!.code).toBe('wish_rejected');
+    expect((await s.call('GET', '/v1/account', t, undefined, h)).body!.credits).toBe(100);
+    mode = 'normal';
+    expect((await req(R2, { confirm: true })).body).toMatchObject({ talisman: { paid: 2 }, account: { credits: 98 } });
+    expect((await s.call('GET', '/v1/seohwa/talismans', t, undefined, h)).body!.items.length).toBe(2);
+    // 소망과 뜻풀이는 암호화해 저장한다
+    expect(String((await s.raw.rows("select encode(content_enc, 'escape') as c from talismans limit 1"))[0].c)).not.toContain('끝까지');
   });
 });
 

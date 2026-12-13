@@ -54,7 +54,7 @@ export default function CompatCard({
   onAsk?: () => void;
   onHandoff?: () => void;
   /** 부적 제안 (서화 궁합 결과에만). auto: 이 결과에서 자동 제안을 해도 되는지 */
-  talisman?: { auto: boolean; suggest: () => Promise<TalismanSuggestRes>; onChange: (next: TalismanState) => void };
+  talisman?: { auto: boolean; suggest: () => Promise<TalismanSuggestRes>; onChange: (next: TalismanState) => void; issue?: Parameters<typeof TalismanOffer>[0]['issue']; onContinue?: () => void };
 }) {
   const text = compatTextOf(data);
   return (
@@ -94,7 +94,7 @@ export default function CompatCard({
         summary={`궁합 ${data.score}점(${data.grade}). ${text.replace(/\s+/g, ' ')}`}
         data={{ score: data.score, grade: data.grade }}
       />
-      {talisman && data.id && <TalismanOffer value={data.talisman} auto={talisman.auto} suggest={talisman.suggest} onChange={talisman.onChange} />}
+      {talisman && data.id && <TalismanOffer value={data.talisman} auto={talisman.auto} suggest={talisman.suggest} onChange={talisman.onChange} issue={talisman.issue} onContinue={talisman.onContinue} />}
       <p className="hint">AI가 사주 계산값을 바탕으로 쓴 풀이예요. 재미와 참고용으로 봐 주세요.</p>
     </article>
   );

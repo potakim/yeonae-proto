@@ -4554,3 +4554,24 @@ button.chart-cell {
   text-align: center;
   margin: 8px 0;
 }
+.talisman-image {
+  width: 160px;
+  max-width: 60%;
+  border-radius: 8px;
+  align-self: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.talisman-wish-text {
+  text-align: center;
+  font-weight: 600;
+}
+.talisman-action {
+  font-weight: 600;
+}
+.talisman-pay {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}

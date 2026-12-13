@@ -30,6 +30,8 @@ import HandoffSheet from '../components/HandoffSheet';
 import { handoffDraftOf, withLabel } from '../components/CompatCard';
 import { READING_FREE_USED } from '../lib/seohwa/reading';
 import { postApi } from '../lib/ai/client';
+import { getAccount, requestLogin, setAccount, type Account } from '../lib/auth-client';
+import { LOGIN_ACTIONS, LOGIN_LINES } from '../data/pricing';
 import { readingKindOf } from '../lib/seohwa/reading';
 import { seohwaReading } from '../lib/seohwa/reading-client';
 
@@ -172,8 +174,13 @@ export default function SeohwaPage({
   const [compatOpen, setCompatOpen] = useState(false);
   const [compatBusy, setCompatBusy] = useState(false);
   const [compatError, setCompatError] = useState<string | null>(null);
+  const [compatPay, setCompatPay] = useState<{ price: number; credits: number } | null>(null);
   const [handoff, setHandoff] = useState<CompatCardData | null>(null);
   const [append, setAppend] = useState<{ items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number }>({ items: [], n: 0 });
+  // 글자 풀이는 로그인 후 무료다 (노션 서화 1.4). 취소하면 원국과 화면 위치를 그대로 둔다. 성공하면 누른 칸을 바로 연다
+  const openCell = async (c: ChartCell) => {
+    if (await requestLogin(LOGIN_LINES.reading, LOGIN_ACTIONS.reading)) setCell(c);
+  };
   const runCompat = async (partner: SajuInput, label: string) => {
     if (!birth) return;
     const name = label || '그 사람';
@@ -183,7 +190,27 @@ export default function SeohwaPage({
       // 서화의 궁합 단계로 답을 받는다. 본인 정보는 저장된 값을 그대로 쓰고 상대 정보만 새로 보낸다
       const history = ((session ? store.getSession(session.id) : undefined)?.messages ?? []).map(({ role, content }) => ({ role, content }));
       type Res = { reply: string; safety: unknown; compat?: { label: string; score: number; grade: string } };
-      const r = await postApi<Res>('/api/chat', { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${withLabel(name)} 궁합을 봐줘.` }] });
+      const payload = { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${withLabel(name)} 궁합을 봐줘.` }] };
+      let r: Res;
+      if (getAccount().devLogin || getAccount().member) {
+        // 결과를 요청할 때 로그인한다. 취소하면 입력값을 그대로 둔다. 계정 최초 1회 무료, 이후에는 비용을 확인한 뒤에만 실행한다
+        if (!(await requestLogin(LOGIN_LINES.compat, LOGIN_ACTIONS.compat))) return;
+        const f = (store as { feature?: <T>(m: 'POST', p: string, b: unknown) => Promise<T> | null }).feature;
+        try {
+          const out = (await f?.call(store, 'POST', '/v1/seohwa/compat', { ...payload, confirm: !!compatPay })) as (Res & { account?: Partial<Account> }) | null | undefined;
+          if (!out) throw new Error('서버에 연결되지 않았어요.');
+          if (out.account) setAccount(out.account);
+          r = out;
+        } catch (e) {
+          const err = e as { code?: string; data?: { price?: number; credits?: number } };
+          if (err.code === 'payment_required' || err.code === 'insufficient_credits') {
+            setCompatPay({ price: err.data?.price ?? 0, credits: err.data?.credits ?? 0 });
+            return;
+          }
+          throw e;
+        }
+      } else r = await postApi<Res>('/api/chat', payload);
+      setCompatPay(null);
       const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply, id: crypto.randomUUID() } } : { role: 'assistant' as const, content: r.reply };
       setAppend((v) => ({ items: [item], n: v.n + 1 }));
       setCompatOpen(false);
@@ -320,7 +347,7 @@ export default function SeohwaPage({
         <button className="btn-text seohwa-back" onClick={() => setView('chat')}>
           ← 서화와 채팅으로
         </button>
-        {result && <ChartCard result={result} selected={cell} onCell={setCell} />}
+        {result && <ChartCard result={result} selected={cell} onCell={openCell} />}
         {cell && (
           <CharReadingSheet
             cell={cell}
@@ -458,6 +485,7 @@ export default function SeohwaPage({
         <CompatSheet
           myGender={birth.input.gender}
           busy={compatBusy}
+          pay={compatPay}
           error={compatError}
           onSubmit={(partner, label) => void runCompat(partner, label)}
           onUnknown={() => {
@@ -512,7 +540,7 @@ export default function SeohwaPage({
             </div>
           ) : null
         }
-        beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} selected={cell} onCell={setCell} />}
+        beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} selected={cell} onCell={openCell} />}
         injectDraft={inject}
         topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setBirthEdit(true) }}
@@ -559,7 +587,7 @@ export default function SeohwaPage({
             </div>
           ) : compatAsk === 'show' && asksCompat(lastUser) ? (
             <div className="chip-row" aria-label="궁합">
-              <button onClick={() => (setCompatError(null), setCompatOpen(true))}>상대방 정보 입력하기</button>
+              <button onClick={() => (setCompatError(null), setCompatPay(null), setCompatOpen(true))}>상대방 정보 입력하기</button>
               <button onClick={() => setCompatAsk('dismissed')}>생일을 몰라요</button>
               <button onClick={() => setCompatAsk('dismissed')}>내 이야기 계속하기</button>
             </div>

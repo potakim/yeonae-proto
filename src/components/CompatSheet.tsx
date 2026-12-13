@@ -10,6 +10,7 @@ import type { SajuInput } from '../lib/saju';
 export default function CompatSheet({
   myGender,
   busy,
+  pay = null,
   error,
   onSubmit,
   onUnknown,
@@ -17,6 +18,8 @@ export default function CompatSheet({
 }: {
   myGender: SajuInput['gender'];
   busy: boolean;
+  /** 유료 이용 확인이 필요할 때: 비용과 잔액을 먼저 보여 주고 다시 눌러야 실행한다 */
+  pay?: { price: number; credits: number } | null;
   error: string | null;
   onSubmit: (partner: SajuInput, label: string) => void;
   /** 생일을 몰라요 — 궁합을 계산하지 않고 본인 상담으로 돌아간다 */
@@ -44,8 +47,13 @@ export default function CompatSheet({
         <BirthForm idPrefix="상대" value={partner} onChange={setPartner} />
         {(local || error) && <p className="error">{local || error}</p>}
         <div className="memory-actions">
-          <button className="btn-primary" disabled={busy} onClick={submit}>
-            {busy ? '서화가 두 사람 사주를 맞춰 보는 중이야… (20~40초)' : '궁합 보기'}
+          {pay && (
+            <p className="talisman-pay">
+              {pay.credits < pay.price ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.` : `무료 궁합 1회를 이미 썼어요. 이번 궁합은 ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
+            </p>
+          )}
+          <button className="btn-primary" disabled={busy || (!!pay && pay.credits < pay.price)} onClick={submit}>
+            {busy ? '서화가 두 사람 사주를 맞춰 보는 중이야… (20~40초)' : pay ? `${pay.price}크레딧으로 궁합 보기` : '궁합 보기'}
           </button>
           <button className="btn-secondary" disabled={busy} onClick={onUnknown}>
             생일을 몰라요

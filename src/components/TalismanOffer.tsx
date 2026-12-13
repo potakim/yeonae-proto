@@ -8,7 +8,9 @@ import { MAX_WISH, TALISMAN_GENERAL, TALISMAN_GROUPS, TALISMAN_LINES, talismanOf
  *  - 제안·용도 선택·소망 수정·취소는 무료다. 발급은 로그인 계정 기준이라 로그인이 붙은 뒤에 연다.
  */
 export interface TalismanState {
-  state: 'pending' | 'offered' | 'needsChoice' | 'selected' | 'dismissed' | 'blocked';
+  state: 'pending' | 'offered' | 'needsChoice' | 'selected' | 'dismissed' | 'blocked' | 'issued';
+  /** 발급 결과 (issued) */
+  issued?: { id: string; meaning: string; action: string; paid: number };
   /** 서화의 제안 대사 또는 확인 질문 */
   message?: string;
   recommendedId?: string | null;
@@ -33,15 +35,27 @@ export default function TalismanOffer({
   auto,
   suggest,
   onChange,
+  issue,
+  onContinue,
 }: {
   value: TalismanState | undefined;
   /** 이 결과에서 자동 제안을 해도 되는지 (같은 상담에서 거절한 적이 없고, 방금 만든 결과일 때) */
   auto: boolean;
   suggest: () => Promise<TalismanSuggestRes>;
   onChange: (next: TalismanState) => void;
+  /**
+   * 발급 확정. confirm 은 유료 이용에 동의했다는 뜻이다. 결과: issued(성공) / pay(비용 확인 필요) / login(로그인을 하지 않음) / 오류 문구
+   */
+  issue?: (input: { talismanId: string; wish: string; concern: string; confirm: boolean }) => Promise<{ issued: NonNullable<TalismanState['issued']> } | { pay: { price: number; credits: number } } | { cancelled: true } | { error: string }>;
+  /** 발급 뒤 '서화와 이야기 계속하기' */
+  onContinue?: () => void;
 }) {
   const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState<{ price: number; credits: number } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(false);
   const asked = useRef(false);
   const ask = () => {
     onChange({ state: 'pending' });
@@ -72,6 +86,40 @@ export default function TalismanOffer({
   }, []);
 
   if (value?.state === 'blocked') return null;
+  if (value?.state === 'issued' && value.issued) {
+    const t = talismanOf(value.talismanId);
+    if (!t) return null;
+    return (
+      <div className="talisman-offer talisman-issued">
+        <strong className="talisman-name">
+          {t.name}({t.hanja})
+        </strong>
+        {hidden ? (
+          <button className="btn-text" onClick={() => setHidden(false)}>
+            부적 다시 보기
+          </button>
+        ) : (
+          <>
+            <img className="talisman-image" src={`/seohwa/talisman/${t.id}.webp`} alt={`${t.name} 부적 도안`} />
+            <p className="talisman-wish-text">“{value.wish}”</p>
+            <p>{value.issued.meaning}</p>
+            <p className="talisman-action">{value.issued.action}</p>
+            <p className="hint">{TALISMAN_LINES.notice} 발급한 부적은 마이 → 보관함에서 다시 볼 수 있어요.</p>
+            <div className="talisman-actions">
+              <button className="btn-text" onClick={() => setHidden(true)}>
+                접어 두기
+              </button>
+              {onContinue && (
+                <button className="btn-text" onClick={onContinue}>
+                  서화와 이야기 계속하기
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
   // 같은 상담에서 이미 거절해 자동으로 권하지 않는 결과: 직접 고를 때만 연다
   if (!value)
     return auto ? null : (
@@ -190,10 +238,31 @@ export default function TalismanOffer({
         <div className="talisman-confirm">
           <p>{TALISMAN_LINES.notice}</p>
           <p className="hint">{TALISMAN_LINES.price}</p>
-          <button className="btn-primary" disabled>
-            토스 로그인 후 발급할 수 있어요 (준비 중)
+          {pay && (
+            <p className="talisman-pay">
+              {pay.credits < pay.price ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.` : `이번 발급은 ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
+            </p>
+          )}
+          {problem && <p className="hint">{problem}</p>}
+          <button
+            className="btn-primary"
+            disabled={busy || !issue || (!!pay && pay.credits < pay.price)}
+            onClick={() => {
+              if (!issue) return;
+              setBusy(true);
+              setProblem(null);
+              void issue({ talismanId: t.id, wish: wish.trim(), concern: value.concernSummary ?? '', confirm: !!pay })
+                .then((r) => {
+                  if ('issued' in r) onChange({ ...value, state: 'issued', wish: wish.trim(), issued: r.issued });
+                  else if ('pay' in r) setPay(r.pay);
+                  else if ('error' in r) setProblem(r.error);
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? '부적을 쓰는 중…' : pay ? `${pay.price}크레딧으로 발급하기` : '발급하기'}
           </button>
-          <p className="hint">고른 부적과 소망은 이 결과에 그대로 남겨 둘게요.</p>
+          <p className="hint">발급하지 않아도 고른 부적과 소망은 이 결과에 그대로 남아요.</p>
           <button className="btn-text" onClick={() => setConfirming(false)}>
             소망 다시 고치기
           </button>

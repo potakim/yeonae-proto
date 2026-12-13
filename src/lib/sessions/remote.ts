@@ -27,10 +27,13 @@ export const isRemoteCharacter = (characterId: string): boolean => REMOTE_PERSON
 export class ApiError extends Error {
   status: number;
   code: string | null;
-  constructor(message: string, status: number, code: string | null) {
+  /** 오류 응답의 나머지 값 (유료 확인의 price·credits 등) */
+  data: Record<string, unknown>;
+  constructor(message: string, status: number, code: string | null, data: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -135,7 +138,7 @@ export class RemoteSessionStore extends LocalSessionStore {
     });
     if (res.status === 204) return undefined as T;
     const j = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as { error?: string; code?: string };
-    if (!res.ok) throw new ApiError(j.error ?? `HTTP ${res.status}`, res.status, j.code ?? null);
+    if (!res.ok) throw new ApiError(j.error ?? `HTTP ${res.status}`, res.status, j.code ?? null, j as Record<string, unknown>);
     return j as T;
   }
   /** 서버 저장이 켜져 있을 때만 쓰는 일반 호출 (오방기 등 방·메시지 밖의 기능). 꺼져 있으면 null */
