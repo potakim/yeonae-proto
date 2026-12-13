@@ -25,3 +25,7 @@ dist-server
 *.sw?
 
 *.patch
+
+# 서버에서 만드는 비밀값 파일
+.env
+**/.env
