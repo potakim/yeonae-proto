@@ -13,7 +13,6 @@ import { nameOf, type Character } from '../data/characters';
 import { Avatar } from '../components/CharacterRow';
 import type { Evidence } from '../lib/ai/saju-chat';
 import type { SajuInput } from '../lib/saju';
-import { loadSpeech, speechParam } from '../lib/speech';
 import { counselChips } from '../data/counsel-chips';
 
 interface Msg {
@@ -48,6 +47,7 @@ export default function ChatPage({
   character,
   session,
   onSwitchSession,
+  onRepick,
   go,
   profile,
   birth = null,
@@ -61,6 +61,8 @@ export default function ChatPage({
   character: Character;
   session: Session;
   onSwitchSession: (s: Session) => void;
+  /** 첫 말을 보내기 전 '다시 고르기' — 상담사 네 명이 펼쳐진 홈으로 */
+  onRepick?: () => void;
   go: (s: Screen) => void;
   profile: { type: string | null; dayPillar: string | null };
   /** 서화 전용: 내 출생 정보. 서버가 이 값으로 사주를 계산해 풀이 근거로 쓴다 */
@@ -219,7 +221,7 @@ export default function ChatPage({
         content: next[next.length - 1].content,
         ...(session.topic && userTurnsBefore === 0 ? { topic: session.topic } : {}),
         ...(seenParts ? { seenParts } : {}),
-        context: { hub, userAge: age, profile, ...speechParam(loadSpeech()) },
+        context: { hub, userAge: age, profile },
       });
       const r = remote ? ((await remote) as ChatRes) : await postApi<ChatRes>('/api/chat', {
         hub,
@@ -229,7 +231,6 @@ export default function ChatPage({
         memo,
         shownCards,
         ...(birth ? { birth } : {}),
-        ...speechParam(loadSpeech()),
         ...(episodes ? { episodes } : {}),
         ...(session.topic && userTurnsBefore === 0 ? { topic: session.topic } : {}),
         messages: next.map(({ role, content }) => ({ role, content })),
@@ -283,8 +284,8 @@ export default function ChatPage({
           <span>{session.title === '새 상담' ? character.tagline : session.title}</span>
         </div>
         {/* 첫 말을 보내기 전에는 상담사를 다시 고를 수 있다 (노션 최종기획안 4.2) */}
-        {chips.length > 0 && noUserYet && (
-          <button className="btn-text repick" onClick={() => go('home')}>
+        {chips.length > 0 && noUserYet && onRepick && (
+          <button className="btn-text repick" onClick={onRepick}>
             다시 고르기
           </button>
         )}

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { SPEECH_OPTIONS, loadSpeech, saveSpeech, type SpeechSetting } from '../lib/speech';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, nameOf, type Character } from '../data/characters';
 import { Avatar } from '../components/CharacterRow';
@@ -52,7 +51,7 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
 /**
  * 마이 (노션 최종기획안 2.5): 보관함, 상담 기억, 크레딧 잔액, 구매 내역, 구독 관리, 내 데이터 삭제, 문의.
  * 지금 동작하는 것은 보관함과 내 데이터 삭제다. 나머지는 로그인·결제가 붙은 뒤 열리므로 '준비 중'으로 표시한다.
- * 말투 설정은 최종기획안에 없지만 유지 여부가 정해지지 않아 그대로 둔다.
+ * 말투 설정은 최종기획안에 없어 뺐다 (2026-12-13). 말투는 사용자가 대화에서 요청하면 캐릭터가 따른다.
  */
 const MY_LATER: { label: string; note: string }[] = [
   { label: '상담 기억', note: '준비 중' },
@@ -63,7 +62,6 @@ const MY_LATER: { label: string; note: string }[] = [
 
 export function MyTab() {
   const store = useSessionStore();
-  const [speech, setSpeech] = useState<SpeechSetting>(loadSpeech);
   const [open, setOpen] = useState<'vault' | null>(null);
   const [wiping, setWiping] = useState(false);
   const nickname = useNickname();
@@ -104,26 +102,6 @@ export function MyTab() {
           <span>문의</span>
           <span className="my-note">준비 중</span>
         </button>
-      </div>
-      <div className="card">
-        <p className="card-title">말투</p>
-        <div className="segmented" role="radiogroup" aria-label="말투">
-          {SPEECH_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              role="radio"
-              aria-checked={speech === o.value}
-              className={speech === o.value ? 'active' : ''}
-              onClick={() => {
-                saveSpeech(o.value);
-                setSpeech(o.value);
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        <p className="hint">존댓말이나 반말을 고르면 성현·소영과 서화가 그 말투로 답해요. 고은과 기훈은 늘 반말로 이야기해요.</p>
       </div>
       <p className="foot-note">AI가 만든 의견이며 전문 상담을 대신하지 않아요.</p>
       {nickOpen && <NicknameDialog current={nickname} onClose={() => setNickOpen(false)} />}

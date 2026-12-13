@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import NicknameDialog from '../components/NicknameDialog';
 import { useNickname } from '../lib/nickname';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, COUNSELOR_MAIN, COUNSELOR_MORE, SECTIONS, hubOf, nameOf, visibleCharacters, type Character } from '../data/characters';
 import { todaysConcerns } from '../data/concerns';
-import { searchHome } from '../lib/home-search';
 import CharacterRow, { Avatar } from '../components/CharacterRow';
 import ConcernSheet from '../components/ConcernSheet';
 import { Icon, type IconName } from '../components/Icon';
@@ -55,6 +54,14 @@ function Section({
 
 /** 연애 상담 카드에서 네 명을 펼쳐 봤는지. 상담사를 고른 뒤 뒤로 돌아와도 펼친 상태로 보여 준다 (노션 최종기획안 4.2) */
 const MORE_KEY = 'yeonae.home.counselors';
+/** 상담방의 '다시 고르기'에서 부른다 — 홈으로 돌아가면 네 명이 펼쳐져 있다 (최종기획안 도식: 다시 고르기 → 4명 펼침) */
+export const openCounselorsOnHome = () => {
+  try {
+    sessionStorage.setItem(MORE_KEY, 'open');
+  } catch {
+    /* 저장 실패는 무시 */
+  }
+};
 const readMore = () => {
   try {
     return sessionStorage.getItem(MORE_KEY) === 'open';
@@ -66,19 +73,8 @@ const readMore = () => {
 export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Props) {
   const store = useSessionStore();
   const [concernSheet, setConcernSheet] = useState(false);
-  // 검색 (9차 리뷰 12): 돋보기를 누르면 상단이 입력창으로 바뀌고, 입력한 단어와 맞는 상담사·고민만 남긴다
-  const [searching, setSearching] = useState(false);
   const nickname = useNickname();
   const [nickOpen, setNickOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (searching) searchRef.current?.focus();
-  }, [searching]);
-  const closeSearch = () => {
-    setQuery('');
-    setSearching(false);
-  };
   const [more, setMoreState] = useState(readMore);
   const setMore = (open: boolean) => {
     setMoreState(open);
@@ -102,8 +98,6 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
   const concerns = todaysConcerns(firstVisit, day);
   const counselor = hubOf(hub);
   const visible = visibleCharacters();
-  const q = searching ? query.trim() : '';
-  const found = searchHome(q, visible, hub);
   const favs = favorites.ids.map((id) => visible.find((c) => c.id === id)).filter(Boolean) as Character[];
   const pickOf = (ids: string[]) => ids.map((id) => visible.find((c) => c.id === id)).filter(Boolean) as Character[];
   const moreNames = pickOf(COUNSELOR_MORE).map((c) => nameOf(c, hub)).join(', ');
@@ -114,31 +108,8 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
         <span className="logo" aria-hidden>
           ♥
         </span>
-        {searching ? (
-          <>
-            <input
-              ref={searchRef}
-              className="home-search"
-              type="text"
-              enterKeyHint="search"
-              placeholder="상담사나 고민을 검색해 보세요"
-              aria-label="상담사·고민 검색"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && closeSearch()}
-            />
-            <button className="icon-btn" aria-label="검색어 지우기" onClick={closeSearch}>
-              <Icon name="close" size={20} />
-            </button>
-          </>
-        ) : (
-          <>
-            <h1>모두의 연애</h1>
-            <button className="icon-btn" aria-label="검색" onClick={() => setSearching(true)}>
-              <Icon name="search" size={20} />
-            </button>
-          </>
-        )}
+        {/* 홈 검색은 최종기획안의 홈 구성에 없어 뺐다 (2026-12-13). 검색 로직(lib/home-search)은 남겨 둔다 */}
+        <h1>모두의 연애</h1>
       </header>
 
       {/* 내 정보 — 첫 방문 '처음 오셨네요', 재방문은 닉네임 (노션 최종기획안 1.1). 닉네임은 앱에서 입력받는다. 성별·나이는 묻지 않는다 */}
@@ -158,28 +129,6 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
       </div>
       {nickOpen && <NicknameDialog current={nickname} onClose={() => setNickOpen(false)} />}
 
-      {q ? (
-        <>
-          <Section icon="user" title={`상담사 (${found.characters.length})`}>
-            {found.characters.length === 0 ? (
-              <p className="empty">맞는 상담사가 없어요</p>
-            ) : (
-              found.characters.map((c, i) => <CharacterRow key={c.id} c={c} hub={hub} onOpen={onOpen} last={i === found.characters.length - 1} />)
-            )}
-          </Section>
-          <Section icon="heart" title={`고민 주제 (${found.concerns.length})`}>
-            {found.concerns.length === 0 ? (
-              <p className="empty">맞는 고민 주제가 없어요</p>
-            ) : (
-              found.concerns.map((x) => (
-                <button key={x} className="sheet-row" onClick={() => onTopic(x)}>
-                  <strong>{x}</strong>
-                </button>
-              ))
-            )}
-          </Section>
-        </>
-      ) : (
         <>
           <Section icon="heart" title="오늘의 고민">
             <div className="reco-scroll">
@@ -253,7 +202,6 @@ export default function Home({ hub, favorites, onOpen, onResume, onTopic }: Prop
             );
           })}
         </>
-      )}
 
       <p className="foot-note">AI가 만든 의견이며 전문 상담을 대신하지 않아요.</p>
       {concernSheet && (

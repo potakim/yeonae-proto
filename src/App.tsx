@@ -1,6 +1,6 @@
 import { Icon } from './components/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Home from './pages/Home';
+import Home, { openCounselorsOnHome } from './pages/Home';
 import SeohwaPage from './pages/SeohwaPage';
 import CounselorProfile from './pages/CounselorProfile';
 import PersonalityPage from './pages/PersonalityPage';
@@ -101,6 +101,14 @@ function Shell() {
   const go = (s: Screen) => {
     setScreen(s);
     window.scrollTo(0, 0);
+  };
+  /** 상담방 '다시 고르기': 대화 탭에서 들어왔어도 홈 탭의 상담사 선택(네 명 펼침)으로 보낸다 */
+  const repick = () => {
+    openCounselorsOnHome();
+    setTabState('home');
+    setSession(null);
+    setStarter(null);
+    go('home');
   };
   // 프로필을 닫으면 열 때 눌렀던 버튼으로 초점을 돌려준다 (9차 리뷰 17)
   const opener = useRef<HTMLElement | null>(null);
@@ -296,7 +304,7 @@ function Shell() {
         )}
         {screen === 'personality' && <PersonalityPage hub={hub} onType={onType} />}
         {screen === 'chat' && chatSession && (
-          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} autoSend={starter} go={go} profile={{ type: myType, dayPillar }} />
+          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}
         {screen === 'kakao' && <KakaoPage key={kakaoShot ? 'shot' : 'text'} initialMode={kakaoShot ? 'shot' : 'text'} />}
