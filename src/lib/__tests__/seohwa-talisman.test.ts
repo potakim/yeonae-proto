@@ -8,7 +8,7 @@ const post = (body: unknown, reply: Record<string, unknown> | null, seen: string
     callModel: async (args) => {
       seen.push(String(args.system));
       if (!reply) throw new Error('모델을 부르면 안 된다');
-      return { text: JSON.stringify({ category: 'normal', relationship_stage: 'DATING', concern_summary: '', desired_outcome: '', recommended_talisman_id: null, alternative_talisman_ids: [], needs_clarification: false, reason: '', recommendation_message: '', ...reply }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      return { text: JSON.stringify({ category: 'normal', relationship_stage: 'DATING', concern_summary: '', desired_outcome: '', recommended_talisman_id: 'none', alternative_talisman_ids: [], needs_clarification: false, reason: '', recommendation_message: '', ...reply }), stop: 'end_turn', usage: { input: 1, output: 1 } };
     },
   }).then(async (r) => ({ status: r.status, body: (await r.json()) as Record<string, any> }));
 const talk = [{ role: 'user', content: '남자친구랑 사소한 일로 자꾸 다퉈. 덜 싸우고 싶어.' }, { role: 'assistant', content: '그렇구나.' }];
@@ -39,6 +39,22 @@ describe('서화 부적 (노션 서화 1.7)', () => {
   it('추천 ID 가 없거나 모르는 ID 면 용도 확인으로 돌린다 (대안도 비운다)', async () => {
     const r = await post({ messages: talk }, { recommended_talisman_id: 'T001', alternative_talisman_ids: ['0002'], recommendation_message: '다시 이야기해보고 싶은 쪽이야, 아니면 마음을 정리하고 싶은 쪽이야?' });
     expect(r.body).toMatchObject({ safe: true, recommendedId: null, alternativeIds: [], needsClarification: true });
+  });
+
+  it('모델 출력 형식: 추천 ID 는 문자열 enum 하나다 (null 이 섞인 enum 은 모델 API 가 거절한다)', async () => {
+    let schema: any = null;
+    await handleTalisman(new Request('http://x/api/talisman', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.8.1.1' }, body: JSON.stringify({ messages: talk }) }), {
+      env: {},
+      callModel: async (args) => {
+        schema = args.schema;
+        return { text: '{}', stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+    });
+    const rec = schema.properties.recommended_talisman_id;
+    expect(rec.type).toBe('string');
+    expect(rec.enum).toContain('none');
+    expect(rec.enum).not.toContain(null);
+    expect(rec.enum.length).toBe(41);
   });
 
   it('위험 신호가 있으면 추천하지 않는다: 모델이 normal 이 아니라고 하면 중단, 명백한 위기 표현은 모델도 부르지 않는다', async () => {

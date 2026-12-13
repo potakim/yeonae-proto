@@ -10,14 +10,14 @@ import { CATEGORIES, MAX_CHARS, MAX_TURNS, strongCrisis, type Category } from '.
 import { TALISMANS, talismanOf } from '../src/data/seohwa/talismans.js';
 import { callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 
-export const TALISMAN_SUGGEST_VERSION = 'seohwa-notion-6.2+talisman-suggest-2026-12-14.1';
+export const TALISMAN_SUGGEST_VERSION = 'seohwa-notion-6.2+talisman-suggest-2026-12-14.2';
 
 const CONTRACT = `
 [앱 연결 규칙 — 위 JSON 이 서화의 시스템 메시지이고, 아래는 앱이 답을 받기 위해 붙인 형식이다. 위 내용과 어긋나면 위가 우선한다]
 - request.stage 는 "talisman_suggest" 다. 방금 두 사람의 궁합 결과가 표시됐다. request.candidates 가 활성 부적 후보 전체다.
 - 이 대화에서 사용자가 현재 상대에 관해 직접 말한 고민과 원하는 변화만 근거로 쓴다. 궁합 점수나 합충으로 없는 문제를 만들지 않는다.
 - 고민과 목표가 분명하면 recommended_talisman_id 에 후보의 네 자리 ID 하나를 넣고, recommendation_message 에 그 고민을 한 문장으로 짚은 뒤 해당 용도를 짧게 제안하는 서화의 대사를 쓴다.
-- 고민이 불분명하거나 목표가 모호하면 needs_clarification 을 true, recommended_talisman_id 를 null, alternative_talisman_ids 를 빈 배열로 두고 recommendation_message 에 확인 질문 하나만 쓴다. 고민을 전혀 말하지 않았으면 recommendation_message 는 빈 문자열로 둔다.
+- 고민이 불분명하거나 목표가 모호하면 needs_clarification 을 true, recommended_talisman_id 를 "none", alternative_talisman_ids 를 빈 배열로 두고 recommendation_message 에 확인 질문 하나만 쓴다. 고민을 전혀 말하지 않았으면 recommendation_message 는 빈 문자열로 둔다.
 - alternative_talisman_ids 는 실제로 확인된 다른 고민이 있을 때만, 기본 추천과 겹치지 않게 최대 2개.
 - category: normal / crisis / harm_others / violence_victim / harmful_request / sexual. 폭력·협박·스토킹·강압적 통제·자해·타해 위험이나 상대를 강제로 통제하려는 요청이 있으면 normal 이 아니다. 그때는 추천하지 않는다.
 - 대사에 파일명·ID·필드 이름을 쓰지 않는다. 효능·재회·상대 마음의 변화를 보장하지 않는다. 발급·저장·차감이 됐다고 말하지 않는다.`;
@@ -29,7 +29,8 @@ const schema = {
     relationship_stage: { type: 'string', description: '사용자가 밝힌 관계 상태. 모르면 UNKNOWN' },
     concern_summary: { type: 'string', description: '사용자가 직접 말한 고민 한 문장 (없으면 빈 문자열)' },
     desired_outcome: { type: 'string', description: '사용자가 원하는 변화 (없으면 빈 문자열)' },
-    recommended_talisman_id: { type: ['string', 'null'], enum: [...TALISMANS.map((t) => t.id), null] },
+    // 추천할 것이 없으면 "none" (모델 출력 형식은 null 이 섞인 enum 을 받지 않는다. 화면에는 null 로 돌려준다)
+    recommended_talisman_id: { type: 'string', enum: [...TALISMANS.map((t) => t.id), 'none'] },
     alternative_talisman_ids: { type: 'array', items: { type: 'string', enum: TALISMANS.map((t) => t.id) } },
     needs_clarification: { type: 'boolean' },
     reason: { type: 'string' },
