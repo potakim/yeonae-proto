@@ -1,11 +1,8 @@
-import { Icon } from '../components/Icon';
 import { useState } from 'react';
 import { SPEECH_OPTIONS, loadSpeech, saveSpeech, type SpeechSetting } from '../lib/speech';
-import { SHOW_DEV } from '../lib/build-flags';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, nameOf, type Character } from '../data/characters';
 import { Avatar } from '../components/CharacterRow';
-import { isOn, setFlag } from '../lib/flags';
 import { useSessionStore } from '../lib/sessions/context';
 import { formatWhen, type Session } from '../lib/sessions/store';
 import { AnalysisList } from '../components/AnalysesSheet';
@@ -45,42 +42,60 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
           })}
         </div>
       )}
-      <p className="foot-note">상담 내용은 이 기기에만 저장되고, 목록에는 내용이 보이지 않아요. 캐릭터를 길게 누르면 프로필을 볼 수 있어요.</p>
+      <p className="foot-note">목록에는 대화 내용이 보이지 않아요. 대화방 이름 수정과 삭제는 대화방 오른쪽 위 ⋯에서 할 수 있어요.</p>
     </div>
   );
 }
 
-export function IntroTab() {
-  return (
-    <div className="talk">
-      <h1 className="tab-title">소개</h1>
-      <div className="card">
-        <p className="card-title">소개 서비스 (플래그 ON 상태)</p>
-        <p>내 소개 프로필 · 추천 상대 카드 · 매칭 현황 · 소개팅 코치 바로가기가 들어올 자리예요.</p>
-        <p className="hint">만남·소개팅 요건(실명 인증·신고 24h 대응·대화 저장·프로필 검증) 충족 후 활성화.</p>
-      </div>
-    </div>
-  );
-}
+/**
+ * 마이 (노션 최종기획안 2.5): 보관함, 상담 기억, 크레딧 잔액, 구매 내역, 구독 관리, 내 데이터 삭제, 문의.
+ * 지금 동작하는 것은 보관함과 내 데이터 삭제다. 나머지는 로그인·결제가 붙은 뒤 열리므로 '준비 중'으로 표시한다.
+ * 말투 설정은 최종기획안에 없지만 유지 여부가 정해지지 않아 그대로 둔다.
+ */
+const MY_LATER: { label: string; note: string }[] = [
+  { label: '상담 기억', note: '준비 중' },
+  { label: '크레딧 잔액', note: '준비 중' },
+  { label: '구매 내역', note: '준비 중' },
+  { label: '구독 관리', note: '준비 중' },
+];
 
 export function MyTab() {
   const store = useSessionStore();
   const [speech, setSpeech] = useState<SpeechSetting>(loadSpeech);
-  const intro = isOn('intro_tab');
+  const [open, setOpen] = useState<'vault' | null>(null);
+  const [wiping, setWiping] = useState(false);
   const analyses = store.listAnalyses();
   const sessions = store.listSessions();
+  const onServer = sessions.some((x) => x.remote);
   return (
     <div className="talk">
       <h1 className="tab-title">마이</h1>
       <div className="list-card">
-        {['프로필 편집', '나의 연애 데이터', '저장된 분석', '크레딧', '알림', '설정', '고객센터', '이용약관 · 개인정보처리방침 · AI 이용 고지', '사업자 정보 (놀와이즈솔루션)'].map((t, i, a) => (
-          <button key={t} className={`my-row${i === a.length - 1 ? ' last' : ''}`}>
-            <span>{t}</span>
-            <span className="chev">
-              <Icon name="next" size={18} />
-            </span>
+        <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
+          <span>보관함</span>
+          <span className="my-note">저장된 결과 {analyses.length}개</span>
+        </button>
+        {open === 'vault' && (
+          <div className="my-panel">
+            <AnalysisList items={analyses} />
+          </div>
+        )}
+        {MY_LATER.map((r) => (
+          <button key={r.label} className="my-row" disabled>
+            <span>{r.label}</span>
+            <span className="my-note">{r.note}</span>
           </button>
         ))}
+        <button className="my-row" onClick={() => setWiping(true)}>
+          <span>내 데이터 삭제</span>
+          <span className="my-note">
+            상담 {sessions.length}개 · 상대 {store.listPartners().length}명
+          </span>
+        </button>
+        <button className="my-row last" disabled>
+          <span>문의</span>
+          <span className="my-note">준비 중</span>
+        </button>
       </div>
       <div className="card">
         <p className="card-title">말투</p>
@@ -100,42 +115,29 @@ export function MyTab() {
             </button>
           ))}
         </div>
-        <p className="hint">존댓말이나 반말을 고르면 성현·소영과 서화가 그 말투로 답해요. 고은과 기훈은 늘 반말로 이야기하고, 첫 인사말과 타로는 캐릭터 기본 말투 그대로예요.</p>
+        <p className="hint">존댓말이나 반말을 고르면 성현·소영과 서화가 그 말투로 답해요. 고은과 기훈은 늘 반말로 이야기해요.</p>
       </div>
-      <div className="card dev-card">
-        <p className="card-title">저장된 분석 ({analyses.length})</p>
-        <AnalysisList items={analyses} />
-      </div>
-      <div className="card dev-card">
-        <p className="card-title">데이터</p>
-        <p>
-          상담 {sessions.length}개 · 상대 프로필 {store.listPartners().length}명 · 저장된 분석 {analyses.length}개
-        </p>
-        <button
-          className="btn-text danger"
-          onClick={() => {
-            if (window.confirm(sessions.some((x) => x.remote) ? '이 기기와 서버에 저장된 상담·상대·분석 데이터를 모두 삭제할까요? 되돌릴 수 없어요.' : '이 기기의 상담·상대·분석 데이터를 모두 삭제할까요?')) store.clearAll();
-          }}
-        >
-          모든 데이터 삭제
-        </button>
-      </div>
-      {SHOW_DEV && (
-      <div className="card dev-card">
-        <p className="card-title">테스트 설정</p>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={intro}
-            onChange={(e) => {
-              setFlag('intro_tab', e.target.checked);
-              window.location.reload();
-            }}
-          />
-          소개 탭 플래그 (intro_tab) 켜기
-        </label>
-        <p className="hint">실서비스는 서버 원격 설정. 여기선 로컬 저장 후 새로고침.</p>
-      </div>
+      <p className="foot-note">AI가 만든 의견이며 전문 상담을 대신하지 않아요.</p>
+      {wiping && (
+        <div className="confirm-backdrop" onClick={() => setWiping(false)}>
+          <div className="confirm" role="alertdialog" aria-modal="true" aria-label="내 데이터 삭제" onClick={(e) => e.stopPropagation()}>
+            <p>{onServer ? '이 기기와 서버에 저장된 대화방·상대 정보·보관함의 결과를 모두 삭제할까요? 되돌릴 수 없어요.' : '이 기기에 저장된 대화방·상대 정보·보관함의 결과를 모두 삭제할까요? 되돌릴 수 없어요.'}</p>
+            <div className="confirm-actions">
+              <button autoFocus onClick={() => setWiping(false)}>
+                취소
+              </button>
+              <button
+                className="danger"
+                onClick={() => {
+                  store.clearAll();
+                  setWiping(false);
+                }}
+              >
+                삭제
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

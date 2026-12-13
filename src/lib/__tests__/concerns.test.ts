@@ -34,7 +34,8 @@ describe('프로필 레이아웃 데이터 (7차 리뷰)', () => {
     }
     const seohwa = CHARACTERS.find((c) => c.id === 'saju-master')!;
     expect(seohwa.asks!.map((a) => a.label)).toEqual(['요즘 내 연애운이 궁금해요', '그 사람과 궁합을 보고 싶어요', '재회해도 괜찮을지 궁금해요']);
-    expect(seohwa.asks![1].screen).toBe('compat');
+    // 칩은 입력창만 채운다. 기능 화면으로 바로 보내는 칩은 없다 (최종기획안, 2026-12-13)
+    for (const c of CHARACTERS) for (const a of c.asks ?? []) expect(a.screen).toBeUndefined();
   });
 });
 

@@ -278,7 +278,7 @@ export const CHARACTERS: Character[] = [
     chips: ['사주', '궁합', '연애운', '인연'],
     asks: [
       { icon: 'heart', label: '요즘 내 연애운이 궁금해요' },
-      { icon: 'users', label: '그 사람과 궁합을 보고 싶어요', screen: 'compat' },
+      { icon: 'users', label: '그 사람과 궁합을 보고 싶어요' }, // 칩은 입력창만 채운다. 기능 화면으로 바로 보내지 않는다 (최종기획안 「추천 대화 주제」)
       { icon: 'refresh', label: '재회해도 괜찮을지 궁금해요' },
     ],
     pricing: '오늘의 운세 무료 · 원국 풀이·올해 운세·궁합 리포트 크레딧',

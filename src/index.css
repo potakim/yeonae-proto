@@ -3815,3 +3815,24 @@ input[type='file'] {
   width: 100%;
   max-width: none;
 }
+
+/* 마이: 줄 오른쪽의 상태 글자, 펼친 보관함 */
+.my-row {
+  min-height: 52px;
+  padding-right: 16px;
+}
+.my-row:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.my-row:disabled > span:first-child {
+  color: var(--muted, #8b8b95);
+}
+.my-note {
+  font-size: 13px;
+  color: var(--muted, #8b8b95);
+}
+.my-panel {
+  padding: 4px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
