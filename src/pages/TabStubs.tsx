@@ -7,6 +7,8 @@ import { formatWhen, type Session } from '../lib/sessions/store';
 import { AnalysisList } from '../components/AnalysesSheet';
 import NicknameDialog from '../components/NicknameDialog';
 import { saveNickname, useNickname } from '../lib/nickname';
+import { MemoryDetail } from '../components/MemorySheet';
+import { clearSettings, setMemory, syncSettings, useSettings } from '../lib/settings-client';
 
 // 대화 탭 — 캐릭터별 최근 세션 (화면설계서 §6.1). 탭하면 그 캐릭터의 가장 최근 세션으로.
 export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: (c: Character) => void; onResume: (c: Character, s: Session) => void }) {
@@ -54,7 +56,6 @@ export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: 
  * 말투 설정은 최종기획안에 없어 뺐다 (2026-12-13). 말투는 사용자가 대화에서 요청하면 캐릭터가 따른다.
  */
 const MY_LATER: { label: string; note: string }[] = [
-  { label: '상담 기억', note: '준비 중' },
   { label: '크레딧 잔액', note: '준비 중' },
   { label: '구매 내역', note: '준비 중' },
   { label: '구독 관리', note: '준비 중' },
@@ -62,7 +63,15 @@ const MY_LATER: { label: string; note: string }[] = [
 
 export function MyTab() {
   const store = useSessionStore();
-  const [open, setOpen] = useState<'vault' | null>(null);
+  const [open, setOpen] = useState<'vault' | 'memory' | null>(null);
+  const settings = useSettings();
+  const [memoryOff, setMemoryOff] = useState(false); // 끄기 전 확인 창
+  const [memoryError, setMemoryError] = useState(false);
+  const [memoryDetail, setMemoryDetail] = useState(false);
+  const changeMemory = (on: boolean) => {
+    setMemoryError(false);
+    setMemory(store, on).catch(() => setMemoryError(true));
+  };
   const [wiping, setWiping] = useState(false);
   const nickname = useNickname();
   const [nickOpen, setNickOpen] = useState(false);
@@ -86,6 +95,38 @@ export function MyTab() {
             <AnalysisList items={analyses} />
           </div>
         )}
+        <button
+          className="my-row"
+          aria-expanded={open === 'memory'}
+          onClick={() => {
+            if (open !== 'memory') void syncSettings(store);
+            setOpen(open === 'memory' ? null : 'memory');
+          }}
+        >
+          <span>상담 기억</span>
+          <span className="my-note">{settings.memory.on ? '켜짐' : '꺼짐'}</span>
+        </button>
+        {open === 'memory' && (
+          <div className="my-panel">
+            <div className="proactive-row">
+              <span>
+                <strong>지난 고민 기억하기</strong>
+                <em>{settings.memory.on ? '켜짐' : '꺼짐'}</em>
+              </span>
+              <button role="switch" aria-checked={settings.memory.on} aria-label="상담 기억" className={`switch${settings.memory.on ? ' on' : ''}`} onClick={() => (settings.memory.on ? setMemoryOff(true) : changeMemory(true))}>
+                <i />
+              </button>
+            </div>
+            <p className="hint">상담 기억을 끄면 저장된 기억은 삭제되지만 연습방의 대화 노트는 남아요. 연습방을 삭제하면 해당 방의 대화 기록과 노트가 함께 삭제돼요.</p>
+            {memoryError && <p className="error">저장하지 못했어요. 다시 시도해 주세요.</p>}
+            <p className="card-title">저장된 기억</p>
+            <p className="empty">아직 저장된 기억이 없어요.</p>
+            <button className="btn-text" aria-expanded={memoryDetail} onClick={() => setMemoryDetail((v) => !v)}>
+              개인정보 수집·이용 안내 {memoryDetail ? '▴' : '▾'}
+            </button>
+            {memoryDetail && <MemoryDetail />}
+          </div>
+        )}
         {MY_LATER.map((r) => (
           <button key={r.label} className="my-row" disabled>
             <span>{r.label}</span>
@@ -104,6 +145,27 @@ export function MyTab() {
         </button>
       </div>
       <p className="foot-note">AI가 만든 의견이며 전문 상담을 대신하지 않아요.</p>
+      {memoryOff && (
+        <div className="confirm-backdrop" onClick={() => setMemoryOff(false)}>
+          <div className="confirm" role="alertdialog" aria-modal="true" aria-label="상담 기억 끄기" onClick={(e) => e.stopPropagation()}>
+            <p>저장된 상담 기억은 다시 켜도 복구되지 않아요. 연습방의 대화 노트는 유지돼요.</p>
+            <div className="confirm-actions">
+              <button autoFocus onClick={() => setMemoryOff(false)}>
+                취소
+              </button>
+              <button
+                className="danger"
+                onClick={() => {
+                  setMemoryOff(false);
+                  changeMemory(false);
+                }}
+              >
+                끄기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {nickOpen && <NicknameDialog current={nickname} onClose={() => setNickOpen(false)} />}
       {wiping && (
         <div className="confirm-backdrop" onClick={() => setWiping(false)}>
@@ -118,6 +180,7 @@ export function MyTab() {
                 onClick={() => {
                   store.clearAll();
                   saveNickname('');
+                  clearSettings();
                   setWiping(false);
                 }}
               >

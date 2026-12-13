@@ -5,6 +5,7 @@ import { useSessionStore } from '../lib/sessions/context';
 import { formatWhen, type Session } from '../lib/sessions/store';
 import { AnalysisList } from './AnalysesSheet';
 import SessionSheet from './SessionSheet';
+import { proactiveOf, setProactive, useSettings } from '../lib/settings-client';
 
 /** 대화방 사이드바 (화면설계서 §7.2) */
 export default function ChatSidebar({
@@ -32,6 +33,14 @@ export default function ChatSidebar({
   const [deleting, setDeleting] = useState<Session | null>(null);
   // 지금 보던 방을 지웠다 → 이 캐릭터의 대화방 목록에 머문다 (노션 최종기획안 1.9.3). 다른 방으로 자동 이동하지 않는다
   const [gone, setGone] = useState(false);
+  // 이 캐릭터의 선톡 받기 (노션 최종기획안 1.9.3): 사용자×캐릭터 단위. 이력이 없으면 켜짐. 켜는 것만으로 메시지를 보내지 않는다
+  const settings = useSettings();
+  const proactive = proactiveOf(settings, c.id);
+  const [proactiveError, setProactiveError] = useState(false);
+  const toggleProactive = () => {
+    setProactiveError(false);
+    setProactive(store, c.id, !proactive).catch(() => setProactiveError(true)); // 실패하면 이전 상태로 돌아간다
+  };
   const close = gone ? onExit : onClose;
   const sessions = store.listSessions(c.id);
   const analyses = store.listAnalyses();
@@ -58,6 +67,22 @@ export default function ChatSidebar({
             <Icon name="close" size={18} />
           </button>
         </div>
+
+        {!gone && (
+          <div className="proactive">
+            <div className="proactive-row">
+              <span>
+                <strong>이 캐릭터의 선톡 받기</strong>
+                <em>{proactive ? '켜짐' : '꺼짐'}</em>
+              </span>
+              <button role="switch" aria-checked={proactive} aria-label="이 캐릭터의 선톡 받기" className={`switch${proactive ? ' on' : ''}`} onClick={toggleProactive}>
+                <i />
+              </button>
+            </div>
+            <p className="hint">이 캐릭터가 앱 안에서 먼저 보내는 메시지를 받을 수 있어요.</p>
+            {proactiveError && <p className="error">저장하지 못했어요. 다시 시도해 주세요.</p>}
+          </div>
+        )}
 
         <h4>새로운 상담</h4>
         <button className="drawer-row primary" onClick={() => setSheet(true)}>

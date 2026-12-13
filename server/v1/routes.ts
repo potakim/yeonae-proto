@@ -13,7 +13,7 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actors, messages, obangDraws, requests, rooms } from '../db/schema.js';
+import { actorSettings, actors, characterPrefs, messages, obangDraws, requests, rooms } from '../db/schema.js';
 import { createHash, randomInt } from 'node:crypto';
 import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
 import { isBranch, seohwaOpening } from '../seohwa/opening.js';
@@ -423,6 +423,59 @@ export function createV1(options: V1Options) {
   };
   /** 방(entryId)별 배정값 0~99. 같은 방은 새로고침·재접속에도 같은 값이다. 0~29 면 오방기 제안 */
   const assigned = (actorId: string, entryId: string) => createHash('sha256').update(`obang|${actorId}|${entryId}`).digest().readUInt32BE(0) % 100;
+
+  // ── 설정: 상담 기억(노션 최종기획안 1.9.1)과 캐릭터별 선톡 받기(1.9.3)
+  const settingsOf = async (actorId: string) => {
+    const [row] = await db.select().from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    const prefs = await db.select().from(characterPrefs).where(eq(characterPrefs.actorId, actorId));
+    return {
+      memory: { shown: !!row?.memorySheetShownAt, on: row?.memoryOn ?? false },
+      // 저장된 적이 없는 캐릭터는 켜짐이다 (설정 이력이 없으면 켜짐으로 표시)
+      proactive: Object.fromEntries(prefs.map((p) => [p.character, p.proactive])),
+    };
+  };
+  v1.get('/settings', async (c) => c.json(await settingsOf(c.get('actorId'))));
+
+  // 상담 기억 시트의 최초 노출을 선점한다. 동시에 여러 번 보내도 first 는 한 번만 true 다
+  v1.post('/settings/memory-sheet', async (c) => {
+    const actorId = c.get('actorId');
+    await db.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+    const claimed = await db
+      .update(actorSettings)
+      .set({ memorySheetShownAt: now() })
+      .where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.memorySheetShownAt} is null`))
+      .returning({ id: actorSettings.actorId });
+    return c.json({ first: claimed.length === 1 });
+  });
+
+  // 상담 기억 켜기·끄기. 마이에서 먼저 고른 사람은 시트를 건너뛰므로 노출도 함께 기록한다
+  v1.put('/settings/memory', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 200);
+    if (body instanceof Response) return body;
+    if (typeof body.on !== 'boolean') return fail(c, 400, 'on 값이 필요해요.');
+    const t = now();
+    await db
+      .insert(actorSettings)
+      .values({ actorId, memoryOn: body.on, memoryChangedAt: t, memorySheetShownAt: t })
+      .onConflictDoUpdate({ target: actorSettings.actorId, set: { memoryOn: body.on, memoryChangedAt: t, memorySheetShownAt: sql`coalesce(${actorSettings.memorySheetShownAt}, ${t})` } });
+    // 끄면 저장된 공통 기억을 지체 없이 파기한다 — 기억(요약) 저장은 아직 없어서 지울 것이 없다. 요약 표가 생기면 여기서 지운다
+    return c.json((await settingsOf(actorId)).memory);
+  });
+
+  v1.put('/characters/:id/proactive', async (c) => {
+    const actorId = c.get('actorId');
+    const character = c.req.param('id');
+    if (!/^[a-z][a-z-]{1,23}$/.test(character)) return fail(c, 400, '캐릭터를 확인해 주세요.');
+    const body = await readBody(c, 200);
+    if (body instanceof Response) return body;
+    if (typeof body.on !== 'boolean') return fail(c, 400, 'on 값이 필요해요.');
+    await db
+      .insert(characterPrefs)
+      .values({ actorId, character, proactive: body.on })
+      .onConflictDoUpdate({ target: [characterPrefs.actorId, characterPrefs.character], set: { proactive: body.on } });
+    return c.json({ character, on: body.on });
+  });
 
   // 서화 첫마디와 달 인사 — 서버가 당일 위상과 본인 일지로 문구를 고른다. 실패하면 화면이 첫마디만 쓴다
   v1.get('/seohwa/opening', (c) => {

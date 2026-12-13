@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 10개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 11개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -460,5 +460,55 @@ describe('/v1 서화 오방기 (노션 서화 1.2.1)', () => {
     await s.call('POST', '/v1/seohwa/obang', t, { slot: 1 });
     await s.call('DELETE', '/v1/me', t);
     expect((await s.raw.rows('select count(*)::int as n from obang_draws'))[0].n).toBe(0);
+  });
+});
+
+describe('/v1 설정: 상담 기억과 선톡 받기 (노션 최종기획안 1.9.1·1.9.3)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    s = await setup();
+  });
+
+  it('처음에는 기억이 꺼져 있고 시트를 본 적이 없다. 선톡은 저장된 것이 없으면 켜짐으로 본다', async () => {
+    const t = await s.actor();
+    expect((await s.call('GET', '/v1/settings', t)).body).toEqual({ memory: { shown: false, on: false }, proactive: {} });
+  });
+
+  it('시트의 최초 노출은 동시에 여러 번 요청해도 한 번만 선점된다', async () => {
+    const t = await s.actor();
+    const results = await Promise.all(Array.from({ length: 5 }, () => s.call('POST', '/v1/settings/memory-sheet', t)));
+    expect(results.filter((r) => r.body!.first === true)).toHaveLength(1);
+    expect((await s.call('POST', '/v1/settings/memory-sheet', t)).body).toEqual({ first: false });
+    // 닫기만 했다면: 노출은 기록되고 기억은 꺼진 채다
+    expect((await s.call('GET', '/v1/settings', t)).body!.memory).toEqual({ shown: true, on: false });
+  });
+
+  it('켜고 끌 수 있고, 마이에서 먼저 고르면 시트를 건너뛴다', async () => {
+    const t = await s.actor();
+    expect((await s.call('PUT', '/v1/settings/memory', t, { on: true })).body).toEqual({ shown: true, on: true });
+    expect((await s.call('POST', '/v1/settings/memory-sheet', t)).body).toEqual({ first: false });
+    expect((await s.call('PUT', '/v1/settings/memory', t, { on: false })).body).toEqual({ shown: true, on: false });
+    expect((await s.call('PUT', '/v1/settings/memory', t, { on: 'yes' })).status).toBe(400);
+  });
+
+  it('선톡 받기는 사용자×캐릭터 단위로 저장되고 다른 사람·다른 캐릭터에 영향이 없다', async () => {
+    const a = await s.actor();
+    const b = await s.actor();
+    expect((await s.call('PUT', '/v1/characters/hub-f/proactive', a, { on: false })).body).toEqual({ character: 'hub-f', on: false });
+    expect((await s.call('GET', '/v1/settings', a)).body!.proactive).toEqual({ 'hub-f': false });
+    expect((await s.call('GET', '/v1/settings', b)).body!.proactive).toEqual({});
+    await s.call('PUT', '/v1/characters/hub-f/proactive', a, { on: true });
+    await s.call('PUT', '/v1/characters/saju-master/proactive', a, { on: false });
+    expect((await s.call('GET', '/v1/settings', a)).body!.proactive).toEqual({ 'hub-f': true, 'saju-master': false });
+    expect((await s.call('PUT', '/v1/characters/BAD_ID!/proactive', a, { on: true })).status).toBe(400);
+    expect((await s.call('PUT', '/v1/characters/hub-f/proactive', a, {})).status).toBe(400);
+  });
+
+  it('내 데이터를 지우면 설정도 지워진다', async () => {
+    const t = await s.actor();
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    await s.call('PUT', '/v1/characters/hub-f/proactive', t, { on: false });
+    await s.call('DELETE', '/v1/me', t);
+    expect((await s.raw.rows('select (select count(*) from actor_settings)::int + (select count(*) from character_prefs)::int as n'))[0].n).toBe(0);
   });
 });

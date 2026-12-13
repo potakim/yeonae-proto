@@ -125,3 +125,11 @@ export const obangDraws = pgTable(
   },
   (t) => [primaryKey({ columns: [t.actorId, t.kstDate] })],
 );
+
+/** 이용자 설정: 상담 기억 시트 노출 여부와 상담 기억 켜짐/꺼짐 */
+export const actorSettings = pgTable('actor_settings', {
+  actorId: uuid('actor_id').primaryKey(),
+  memorySheetShownAt: at('memory_sheet_shown_at'),
+  memoryOn: boolean('memory_on').notNull().default(false),
+  memoryChangedAt: at('memory_changed_at'),
+});

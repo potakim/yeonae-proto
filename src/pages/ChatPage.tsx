@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
-import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo } from '../lib/ai/chat';
+import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
+import MemorySheet from '../components/MemorySheet';
+import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type Session } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
@@ -148,12 +150,31 @@ export default function ChatPage({
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [msgs, loading, pendingTarot]);
 
-  const send = async () => {
-    const typed = input.trim();
-    if (!typed || loading) return;
+  // 상담 기억 시트 (노션 최종기획안 1.9.1): 누구에게든 처음 '보내기'를 누를 때 전송 전에 한 번만 연다
+  const [memorySheet, setMemorySheet] = useState(false);
+  const checking = useRef(false);
+  const deliver = async (typed: string) => {
     setInput(''); // 보내면 입력창을 비운다 (실패 시 되돌림)
     if (isTarot) return void tarotDraw(typed);
     await submit(typed, typed);
+  };
+  const send = async () => {
+    const typed = input.trim();
+    if (!typed || loading || checking.current) return;
+    // 위험 신호가 있는 말은 시트로 막지 않고 바로 보낸다 (안전 대화가 동의 시트보다 먼저다)
+    if (!strongCrisis(typed)) {
+      checking.current = true;
+      const first = await claimMemorySheet(store).finally(() => (checking.current = false));
+      if (first) return setMemorySheet(true); // 고르기 전에는 글을 보내지 않는다
+    }
+    await deliver(typed);
+  };
+  /** 시트에서 고른 뒤: 같은 글로 전송 절차를 한 번만 진행한다. 설정 저장에 실패해도 글은 보낸다 (기억은 꺼진 채) */
+  const chooseMemory = async (remember: boolean) => {
+    await setMemory(store, remember).catch(() => {});
+    setMemorySheet(false);
+    const typed = input.trim();
+    if (typed) await deliver(typed);
   };
 
   const persist = (all: Msg[], _typed: string, userTurnsBefore: number, nextMemo: ChatMemo = memo, nextEpisodes = episodes) =>
@@ -486,6 +507,7 @@ export default function ChatPage({
           보내기
         </button>
       </div>
+      {memorySheet && <MemorySheet onChoose={(r) => void chooseMemory(r)} onClose={() => setMemorySheet(false)} />}
       {sidebar && (
         <ChatSidebar
           c={character}
