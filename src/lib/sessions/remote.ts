@@ -115,7 +115,7 @@ export class RemoteSessionStore extends LocalSessionStore {
     return j as T;
   }
   /** 서버 저장이 켜져 있을 때만 쓰는 일반 호출 (오방기 등 방·메시지 밖의 기능). 꺼져 있으면 null */
-  feature<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> | null {
+  feature<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> | null {
     return this.remoteOn ? this.call<T>(method, path, body) : null;
   }
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -262,6 +262,8 @@ export class RemoteSessionStore extends LocalSessionStore {
     super.deleteSession(id);
     this.clearOutbox(id);
     if (s?.remote && s.remoteSync !== 'pending') void this.call('DELETE', `/v1/rooms/${id}`).catch(() => {});
+    // 이 기기에만 있는 방(서화 등)을 지우면 그 상담에서 만든 기억도 지운다
+    else if (s && this.remoteOn && this.token && UUID.test(id)) void this.call('DELETE', `/v1/memories/room/${id}`).catch(() => {});
   }
 
   override clearAll() {

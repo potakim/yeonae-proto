@@ -7,7 +7,8 @@ import { useSyncExternalStore } from 'react';
 import type { SessionStore } from './sessions/store';
 
 export interface Settings {
-  memory: { shown: boolean; on: boolean };
+  /** onAt: 이 기기에서 켜짐을 처음 확인한 시각(ms). 그 뒤에 시작한 상담만 기억으로 만든다 */
+  memory: { shown: boolean; on: boolean; onAt?: number };
   /** 저장된 캐릭터만 들어 있다. 없으면 켜짐 */
   proactive: Record<string, boolean>;
 }
@@ -26,7 +27,7 @@ const read = (): Settings => {
   if (cache) return cache;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Settings> | null;
-    cache = v && typeof v === 'object' ? { memory: { shown: !!v.memory?.shown, on: !!v.memory?.on }, proactive: { ...(v.proactive ?? {}) } } : EMPTY;
+    cache = v && typeof v === 'object' ? { memory: { shown: !!v.memory?.shown, on: !!v.memory?.on, ...(v.memory?.on && typeof v.memory.onAt === 'number' ? { onAt: v.memory.onAt } : {}) }, proactive: { ...(v.proactive ?? {}) } } : EMPTY;
   } catch {
     cache = EMPTY;
   }
@@ -65,7 +66,8 @@ export function clearSettings(): void {
 export async function syncSettings(store: SessionStore): Promise<Settings> {
   try {
     const remote = await featureOf(store)?.<Settings>('GET', '/v1/settings');
-    if (remote) write({ memory: { shown: !!remote.memory?.shown, on: !!remote.memory?.on }, proactive: { ...(remote.proactive ?? {}) } });
+    // 다른 기기에서 켰으면 이 기기에서는 지금부터 시작한 상담만 기억한다
+    if (remote) write({ memory: { shown: !!remote.memory?.shown, on: !!remote.memory?.on, ...(remote.memory?.on ? { onAt: read().memory.onAt ?? Date.now() } : {}) }, proactive: { ...(remote.proactive ?? {}) } });
   } catch {
     /* 서버에 닿지 않으면 사본 유지 */
   }
@@ -93,7 +95,7 @@ export async function claimMemorySheet(store: SessionStore): Promise<boolean> {
 /** 상담 기억 켜기·끄기. 저장에 실패하면 이전 값으로 되돌리고 오류를 던진다 */
 export async function setMemory(store: SessionStore, on: boolean): Promise<void> {
   const before = read();
-  write({ ...before, memory: { shown: true, on } });
+  write({ ...before, memory: { shown: true, on, ...(on ? { onAt: before.memory.on && before.memory.onAt ? before.memory.onAt : Date.now() } : {}) } });
   try {
     await featureOf(store)?.('PUT', '/v1/settings/memory', { on });
   } catch (e) {

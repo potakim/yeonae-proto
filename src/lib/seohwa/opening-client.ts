@@ -3,13 +3,15 @@ import type { SessionStore } from '../sessions/store';
 
 type Feature = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T> | null;
 
-export async function fetchOpening(store: SessionStore, visit: 'first' | 'return', branch: string | null): Promise<string[] | null> {
+/** question: 상담 기억으로 확인된 주제가 있을 때의 재방문 질문 (없으면 null → 화면의 기본 질문) */
+export async function fetchOpening(store: SessionStore, visit: 'first' | 'return', branch: string | null, roomId?: string): Promise<{ lines: string[]; question: string | null } | null> {
   const f = (store as { feature?: Feature }).feature;
   if (typeof f !== 'function') return null;
   try {
-    const r = await f.call(store, 'GET', `/v1/seohwa/opening?visit=${visit}${branch ? `&branch=${encodeURIComponent(branch)}` : ''}`);
+    const r = await f.call(store, 'GET', `/v1/seohwa/opening?visit=${visit}${branch ? `&branch=${encodeURIComponent(branch)}` : ''}${roomId ? `&room=${roomId}` : ''}`);
     const lines = (r as { lines?: unknown } | null)?.lines;
-    return Array.isArray(lines) && lines.length > 0 && lines.every((x) => typeof x === 'string') ? (lines as string[]) : null;
+    const question = (r as { question?: unknown } | null)?.question;
+    return Array.isArray(lines) && lines.length > 0 && lines.every((x) => typeof x === 'string') ? { lines: lines as string[], question: typeof question === 'string' && question ? question : null } : null;
   } catch {
     return null;
   }

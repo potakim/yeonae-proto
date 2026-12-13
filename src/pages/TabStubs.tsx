@@ -9,6 +9,9 @@ import NicknameDialog from '../components/NicknameDialog';
 import { saveNickname, useNickname } from '../lib/nickname';
 import { MemoryDetail } from '../components/MemorySheet';
 import { clearSettings, setMemory, syncSettings, useSettings } from '../lib/settings-client';
+import { clearMemories, deleteMemory, editMemory, syncMemories, useMemories } from '../lib/memory-client';
+import { MAX_MEMORY_SUMMARY, MEMORY_TOPIC_LABEL } from '../lib/memory';
+import { byId } from '../data/characters';
 
 // 대화 탭 — 캐릭터별 최근 세션 (화면설계서 §6.1). 탭하면 그 캐릭터의 가장 최근 세션으로.
 export function TalkTab({ hub, onOpen, onResume }: { hub: HubCharacter; onOpen: (c: Character) => void; onResume: (c: Character, s: Session) => void }) {
@@ -68,9 +71,13 @@ export function MyTab() {
   const [memoryOff, setMemoryOff] = useState(false); // 끄기 전 확인 창
   const [memoryError, setMemoryError] = useState(false);
   const [memoryDetail, setMemoryDetail] = useState(false);
+  const memories = useMemories();
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const changeMemory = (on: boolean) => {
     setMemoryError(false);
-    setMemory(store, on).catch(() => setMemoryError(true));
+    setMemory(store, on)
+      .then(() => (on ? void syncMemories(store) : clearMemories()))
+      .catch(() => setMemoryError(true));
   };
   const [wiping, setWiping] = useState(false);
   const nickname = useNickname();
@@ -99,7 +106,7 @@ export function MyTab() {
           className="my-row"
           aria-expanded={open === 'memory'}
           onClick={() => {
-            if (open !== 'memory') void syncSettings(store);
+            if (open !== 'memory') void syncSettings(store).then(() => syncMemories(store));
             setOpen(open === 'memory' ? null : 'memory');
           }}
         >
@@ -125,6 +132,45 @@ export function MyTab() {
               개인정보 수집·이용 안내 {memoryDetail ? '▴' : '▾'}
             </button>
             {memoryDetail && <MemoryDetail />}
+            {settings.memory.on && (
+              <div className="memory-list">
+                <strong>저장한 요약</strong>
+                {memories.length === 0 && <p className="hint">아직 저장한 기억이 없어요. 기억을 켠 뒤에 시작한 상담에서 보낸 고민만 요약해요.</p>}
+                {memories.map((m) => (
+                  <div key={m.id} className="memory-item">
+                    <span className="memory-meta">
+                      {byId(m.character)?.display ?? byId(m.character)?.name ?? '상담'}
+                      {m.topic ? ` · ${MEMORY_TOPIC_LABEL[m.topic]}` : ''} · {new Date(m.lastAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}
+                    </span>
+                    {editing?.id === m.id ? (
+                      <>
+                        <textarea className="text-input" rows={2} maxLength={MAX_MEMORY_SUMMARY} value={editing.text} onChange={(e) => setEditing({ id: m.id, text: e.target.value })} aria-label="요약 수정" />
+                        <span className="memory-actions">
+                          <button className="btn-text" disabled={!editing.text.trim()} onClick={() => void editMemory(store, m.id, editing.text).then(() => setEditing(null), () => setMemoryError(true))}>
+                            저장
+                          </button>
+                          <button className="btn-text" onClick={() => setEditing(null)}>
+                            취소
+                          </button>
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <p>{m.summary}</p>
+                        <span className="memory-actions">
+                          <button className="btn-text" onClick={() => setEditing({ id: m.id, text: m.summary })}>
+                            수정
+                          </button>
+                          <button className="btn-text" onClick={() => void deleteMemory(store, m.id).catch(() => setMemoryError(true))}>
+                            삭제
+                          </button>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {MY_LATER.map((r) => (

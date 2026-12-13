@@ -140,6 +140,18 @@ export const seohwaReadings = pgTable(
   (t) => [primaryKey({ columns: [t.actorId, t.kind, t.period] })],
 );
 
+/** 상담 기억: 방마다 최신 요약 한 건 (고민 주제·관계 상황 요약·마지막 상담 시각) */
+export const memories = pgTable('memories', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  roomRef: uuid('room_ref').notNull(),
+  character: text('character').notNull(),
+  topic: text('topic'),
+  summaryEnc: bytea('summary_enc').notNull(),
+  lastAt: at('last_at').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
 /** 이용자 설정: 상담 기억 시트 노출 여부와 상담 기억 켜짐/꺼짐 */
 export const actorSettings = pgTable('actor_settings', {
   actorId: uuid('actor_id').primaryKey(),

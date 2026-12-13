@@ -18,6 +18,8 @@ import { parsePath, toPath, type Route } from './lib/route';
 import { useFavorites } from './lib/favorites';
 import { SessionProvider, useSessionStore } from './lib/sessions/context';
 import { memoForNew, type Session, type SessionStore } from './lib/sessions/store';
+import { latestMemoryFact, syncMemories } from './lib/memory-client';
+import { syncSettings } from './lib/settings-client';
 import SessionSheet from './components/SessionSheet';
 import AnalysesSheet from './components/AnalysesSheet';
 
@@ -130,6 +132,11 @@ function Shell() {
   }, [profile]);
   // 프로필·홈에서 고른 질문 — 대화방이 열리면 첫 메시지로 한 번 보낸다
   const [starter, setStarter] = useState<string | null>(null);
+  // 상담 기억: 홈으로 돌아올 때마다 설정과 최신 요약을 맞춘다 (새 상담을 시작할 때 직전 상담의 요약을 참고하려면 필요하다)
+  useEffect(() => {
+    if (screen === 'home') void syncSettings(store).then(() => syncMemories(store));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 화면이 바뀔 때만
+  }, [screen]);
   // 서화: 상담하려고 들어왔는데 출생 정보가 없어 입력 화면으로 보낸 경우
   /** 세션을 열고 대화방으로 */
   const openSession = (c: Character, s: Session, first: string | null = null) => {
@@ -150,7 +157,10 @@ function Shell() {
         setSheet(c);
         return;
       }
-      openSession(c, store.createSession({ character: c.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
+      // 고민을 고르지 않고 시작한 상담: 상담 기억이 켜져 있으면 직전 상담의 요약 한 줄을 참고로 넘긴다 ('새 고민'으로 시작한 상담에는 넘기지 않는다)
+      const base = memoForNew(store.listAnalyses());
+      const past = latestMemoryFact();
+      openSession(c, store.createSession({ character: c.id, title: '새 상담', origin: 'new', memo: past ? { ...base, facts: [past, ...base.facts].slice(0, 6) } : base }));
       return;
     }
     if (target === 'saju') {

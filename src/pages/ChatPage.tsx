@@ -3,6 +3,7 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
+import { rememberRoom } from '../lib/memory-client';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
@@ -29,6 +30,8 @@ interface Msg {
   tarot?: TarotDraw;
   /** 화면이 넣은 고정 대사 (모델의 답이 아님). 예: 서화의 오방기 의사 확인 */
   fixed?: boolean;
+  /** 보낸 시각(ms) */
+  at?: number;
   /** 서화: 채팅 안에서 본 궁합 결과 */
   compat?: CompatCardData;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
@@ -263,7 +266,7 @@ export default function ChatPage({
     // 서버에 저장되는 상담: 직전 답을 어디까지 봤는지 알려 주면 서버가 같은 자리에서 자른다
     const seenParts = base !== msgs ? Math.max(1, stagedShown.current) : undefined;
     setStagedAt(null);
-    const next: Msg[] = [...base, { role: 'user', content: text }];
+    const next: Msg[] = [...base, { role: 'user', content: text, at: Date.now() }];
     setMsgs(next);
     // 보낸 메시지는 답을 기다리지 않고 바로 저장한다. 답이 오기 전에 새로고침해도 문장이 남고, 한 번만 남는다 (9차 리뷰 19)
     const canned = fixedReply?.(text) ?? null;
@@ -340,6 +343,8 @@ export default function ChatPage({
         setStagedAt(all.length - 1);
       }
       if (r.memo) setMemo(r.memo);
+      // 상담 기억: 서버에 저장되는 방은 서버가 만든다. 이 기기에만 있는 방은 평소 답변일 때 여기서 갱신을 요청한다
+      if (!remote && !r.safety && r.memo) rememberRoom(store, session.id, character.id, r.memo, next.find((m) => m.role === 'user')?.at);
       if (r.evidence?.length) onEvidence?.(r.evidence);
       setMsgs(all);
       persist(all, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);

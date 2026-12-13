@@ -212,6 +212,8 @@ export default function SeohwaPage({
   const [inject, setInject] = useState({ text: '', n: 0 });
   // 첫마디와 달 인사: 방마다 처음 한 번 서버에서 받아 기억한다. 못 받으면 첫마디만 쓴다
   const [opening, setOpening] = useState<string[] | null>(null);
+  // 재방문의 고민 질문: 상담 기억으로 확인된 주제가 있으면 그 질문, 없으면 기본 질문 (방마다 처음 정한 것을 유지)
+  const [askLine, setAskLine] = useState<string | null>(null);
   const roomId = session?.id ?? null;
   useEffect(() => {
     if (!roomId || !birth) return;
@@ -224,16 +226,21 @@ export default function SeohwaPage({
     opened.current = store.getSession(roomId)?.messages.length ?? -1;
     const saved = savedOpening(roomId);
     setOpening(saved);
+    setAskLine(savedOpening(`${roomId}#q`)?.[0] ?? null);
     const room = store.getSession(roomId);
     // 이미 이야기를 시작한 방에는 새 달 인사를 붙이지 않는다 (복원에서는 인사를 반복하지 않는다)
     if (!saved && room && room.messages.every((m) => m.role !== 'user')) {
       const all = store.listSessions(character.id);
       const first = all.length <= 1 || [...all].sort((a, b) => a.createdAt - b.createdAt)[0].id === roomId;
       const branch = calc(birth.input)?.detail.dayHanja[1] ?? null;
-      void fetchOpening(store, first ? 'first' : 'return', branch).then((lines) => {
-        if (!alive || !lines) return;
-        saveOpening(roomId, lines);
-        setOpening(lines);
+      void fetchOpening(store, first ? 'first' : 'return', branch, roomId).then((r) => {
+        if (!alive || !r) return;
+        saveOpening(roomId, r.lines);
+        setOpening(r.lines);
+        if (r.question) {
+          saveOpening(`${roomId}#q`, [r.question]);
+          setAskLine(r.question);
+        }
       });
     }
     obangStatus(store, roomId).then(
@@ -263,7 +270,7 @@ export default function SeohwaPage({
   useEffect(() => {
     if (!entered || birth) return;
     let alive = true;
-    void fetchOpening(store, sessions.length > 0 ? 'return' : 'first', null).then((lines) => alive && lines && setPreOpening(lines));
+    void fetchOpening(store, sessions.length > 0 ? 'return' : 'first', null).then((r) => alive && r && setPreOpening(r.lines));
     return () => {
       alive = false;
     };
@@ -480,7 +487,7 @@ export default function SeohwaPage({
         onOpenSaju={() => setView('saju')}
         greetLines={[
           ...(opening ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again]),
-          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : [SEOHWA_LINES.ask]),
+          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : [askLine ?? SEOHWA_LINES.ask]),
         ]}
         afterGreeting={
           offering ? (

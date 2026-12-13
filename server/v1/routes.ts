@@ -13,11 +13,12 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actorSettings, actors, characterPrefs, messages, obangDraws, requests, rooms, seohwaReadings } from '../db/schema.js';
+import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings } from '../db/schema.js';
+import { MAX_MEMORY_SUMMARY, MEMORY_TOPICS, memorySummaryOf, memoryTopicOf, type MemoryItem } from '../../src/lib/memory.js';
 import { READING_ASK, READING_KINDS, readingKindOf, type ReadingKind } from '../../src/lib/seohwa/reading.js';
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
-import { isBranch, seohwaOpening } from '../seohwa/opening.js';
+import { concernQuestion, isBranch, seohwaOpening } from '../seohwa/opening.js';
 import { BadRequest, rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { parseBirth } from '../birth.js';
 import { isV2Id } from '../persona-v2/types.js';
@@ -251,6 +252,8 @@ export function createV1(options: V1Options) {
     const id = c.req.param('id');
     const deleted = isUuid(id) ? await db.delete(rooms).where(and(eq(rooms.id, id), eq(rooms.actorId, c.get('actorId')))).returning({ id: rooms.id }) : [];
     if (!deleted.length) return fail(c, 404, '없는 대화방이에요.');
+    // 원본 상담을 지우면 그 상담에서 만든 기억도 함께 지운다 (1.9.2)
+    await db.delete(memories).where(and(eq(memories.actorId, c.get('actorId')), eq(memories.roomRef, id)));
     return c.body(null, 204);
   });
 
@@ -409,6 +412,8 @@ export function createV1(options: V1Options) {
         await finish(requestId, attempt, 'room_deleted');
         return fail(c, 404, '없는 대화방이에요.');
       }
+      // 상담 기억: 켜진 뒤에 시작한 상담에서, 평소 답변일 때만 최신 요약으로 바꿔 둔다. 실패해도 상담은 그대로다
+      if (!out.safety) await remember(actorId, room.id, room.character, nextMemo, true).catch(() => {});
       return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto), memo: nextMemo, episodes: nextEpisodes });
     } catch (error) {
       if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
@@ -425,6 +430,82 @@ export function createV1(options: V1Options) {
   };
   /** 방(entryId)별 배정값 0~99. 같은 방은 새로고침·재접속에도 같은 값이다. 0~29 면 오방기 제안 */
   const assigned = (actorId: string, entryId: string) => createHash('sha256').update(`obang|${actorId}|${entryId}`).digest().readUInt32BE(0) % 100;
+
+  // ── 상담 기억 (노션 최종기획안 1.9·1.9.1·1.9.2)
+  const memAad = (id: string) => `memories.summary|${id}`;
+  const memoryOnSince = async (actorId: string): Promise<Date | null> => {
+    const [row] = await db.select().from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    return row?.memoryOn ? (row.memoryChangedAt ?? new Date(0)) : null;
+  };
+  /**
+   * 기억을 만든다(방마다 최신 한 건). 켜져 있을 때만, 고민이 있을 때만.
+   * serverRoom: 서버에 저장된 방이면 켠 시각 이전에 보낸 말이 있는 방은 만들지 않는다 (동의 전 대화를 소급하지 않는다).
+   */
+  async function remember(actorId: string, roomRef: string, character: string, memo: { situation?: unknown; concern?: unknown }, serverRoom: boolean): Promise<boolean> {
+    const since = await memoryOnSince(actorId);
+    const made = memorySummaryOf(memo);
+    if (!since || !made) return false;
+    if (serverRoom) {
+      const [early] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.roomId, roomRef), eq(messages.sender, 'user'), sql`${messages.createdAt} < ${since}`)).limit(1);
+      if (early) return false;
+    }
+    const id = randomUUID();
+    const t = now();
+    const [row] = await db
+      .insert(memories)
+      .values({ id, actorId, roomRef, character, topic: made.topic, summaryEnc: seal(keyring, made.summary, memAad(id)), lastAt: t, createdAt: t })
+      .onConflictDoNothing()
+      .returning({ id: memories.id });
+    if (!row) {
+      const [old] = await db.select().from(memories).where(and(eq(memories.actorId, actorId), eq(memories.roomRef, roomRef)));
+      if (old) await db.update(memories).set({ topic: made.topic, summaryEnc: seal(keyring, made.summary, memAad(old.id)), lastAt: t }).where(eq(memories.id, old.id));
+    }
+    return true;
+  }
+  const memoryList = async (actorId: string): Promise<MemoryItem[]> =>
+    (await db.select().from(memories).where(eq(memories.actorId, actorId)).orderBy(desc(memories.lastAt))).map((m) => ({
+      id: m.id,
+      character: m.character,
+      topic: MEMORY_TOPICS.find((k) => k === m.topic) ?? null,
+      summary: open(keyring, m.summaryEnc, memAad(m.id)),
+      lastAt: m.lastAt.toISOString(),
+    }));
+  // 꺼져 있으면 저장된 것이 없다(끌 때 지운다). 그래도 꺼진 동안에는 조회하지 않는다
+  v1.get('/memories', async (c) => c.json({ items: (await memoryOnSince(c.get('actorId'))) ? await memoryList(c.get('actorId')) : [] }));
+  // 서버에 대화를 저장하지 않는 방(서화 등)은 화면이 그 방의 상담 메모로 기억을 갱신한다. 켜진 뒤 시작한 방인지는 화면이 확인해 보낸다
+  v1.put('/memories/room/:ref', async (c) => {
+    const ref = c.req.param('ref');
+    const body = await readBody(c, 1000);
+    if (body instanceof Response) return body;
+    if (!isUuid(ref) || typeof body.character !== 'string' || !/^[a-z][a-z-]{1,23}$/.test(body.character)) return fail(c, 400, '요청을 확인해 주세요.');
+    return c.json({ saved: await remember(c.get('actorId'), ref, body.character, body, false) });
+  });
+  v1.delete('/memories/room/:ref', async (c) => {
+    const ref = c.req.param('ref');
+    if (isUuid(ref)) await db.delete(memories).where(and(eq(memories.actorId, c.get('actorId')), eq(memories.roomRef, ref)));
+    return c.body(null, 204);
+  });
+  // 저장한 요약 수정·삭제 (마이 → 상담 기억)
+  v1.put('/memories/:id', async (c) => {
+    const id = c.req.param('id');
+    const body = await readBody(c, 1000);
+    if (body instanceof Response) return body;
+    const summary = typeof body.summary === 'string' ? body.summary.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMORY_SUMMARY) : '';
+    if (!isUuid(id) || !summary) return fail(c, 400, '요약을 입력해 주세요.');
+    const done = await db
+      .update(memories)
+      .set({ summaryEnc: seal(keyring, summary, memAad(id)), topic: memoryTopicOf(summary) })
+      .where(and(eq(memories.id, id), eq(memories.actorId, c.get('actorId'))))
+      .returning({ id: memories.id });
+    if (!done.length) return fail(c, 404, '없는 기억이에요.');
+    return c.json({ items: await memoryList(c.get('actorId')) });
+  });
+  v1.delete('/memories/:id', async (c) => {
+    const id = c.req.param('id');
+    const done = isUuid(id) ? await db.delete(memories).where(and(eq(memories.id, id), eq(memories.actorId, c.get('actorId')))).returning({ id: memories.id }) : [];
+    if (!done.length) return fail(c, 404, '없는 기억이에요.');
+    return c.body(null, 204);
+  });
 
   // ── 설정: 상담 기억(노션 최종기획안 1.9.1)과 캐릭터별 선톡 받기(1.9.3)
   const settingsOf = async (actorId: string) => {
@@ -461,7 +542,8 @@ export function createV1(options: V1Options) {
       .insert(actorSettings)
       .values({ actorId, memoryOn: body.on, memoryChangedAt: t, memorySheetShownAt: t })
       .onConflictDoUpdate({ target: actorSettings.actorId, set: { memoryOn: body.on, memoryChangedAt: t, memorySheetShownAt: sql`coalesce(${actorSettings.memorySheetShownAt}, ${t})` } });
-    // 끄면 저장된 공통 기억을 지체 없이 파기한다 — 기억(요약) 저장은 아직 없어서 지울 것이 없다. 요약 표가 생기면 여기서 지운다
+    // 끄면(동의 철회) 저장된 공통 기억을 지체 없이 파기한다. 다시 켜도 복구되지 않는다
+    if (!body.on) await db.delete(memories).where(eq(memories.actorId, actorId));
     return c.json((await settingsOf(actorId)).memory);
   });
 
@@ -480,10 +562,19 @@ export function createV1(options: V1Options) {
   });
 
   // 서화 첫마디와 달 인사 — 서버가 당일 위상과 본인 일지로 문구를 고른다. 실패하면 화면이 첫마디만 쓴다
-  v1.get('/seohwa/opening', (c) => {
+  v1.get('/seohwa/opening', async (c) => {
     const branch = c.req.query('branch');
     const visit = c.req.query('visit') === 'return' ? 'return' : 'first';
-    return c.json(seohwaOpening(now().getTime(), visit, isBranch(branch) ? branch : null));
+    const base = seohwaOpening(now().getTime(), visit, isBranch(branch) ? branch : null);
+    // 재방문의 고민 질문: 상담 기억이 켜져 있고, 다른 방에서 만든 가장 최근 기억의 주제가 있을 때만 그 주제로 묻는다.
+    // 꺼짐·미선택·기억 없음·모르는 주제면 화면의 기본 질문을 쓴다 (노션 서화 6.3 의 5번)
+    const room = c.req.query('room');
+    let question: string | null = null;
+    if (visit === 'return' && (await memoryOnSince(c.get('actorId')))) {
+      const [row] = await db.select().from(memories).where(and(eq(memories.actorId, c.get('actorId')), isUuid(room) ? ne(memories.roomRef, room) : sql`true`)).orderBy(desc(memories.lastAt)).limit(1);
+      question = concernQuestion(row?.topic ?? null);
+    }
+    return c.json({ ...base, question });
   });
 
   v1.get('/seohwa/obang', async (c) => {

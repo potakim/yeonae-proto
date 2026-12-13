@@ -26,6 +26,9 @@ export const fixTone = (line: string): string => line.replace(/눈여겨보렴/g
  *  - 일지가 없으면 위상의 기본 달 문구를 쓴다.
  *  - 재방문 첫마디는 "또 왔구나." 이고, 뒤의 달 문구가 '구나'로 끝나면 "또 왔네." 로 바꾼다 (어미 겹침 방지).
  */
+/** 상담 기억으로 확인된 주제가 있을 때의 재방문 질문 (노션 서화 6.3·lunar_phase_rules 의 concern_questions). 모르는 코드는 null */
+export const concernQuestion = (topic: string | null | undefined): string | null => (topic && (rules.concern_questions as Record<string, string | undefined>)[topic]) || null;
+
 export function seohwaOpening(now: number, visit: Visit, branch: string | null, phaseId: PhaseId | null = phaseOfKstDay(now)): { lines: string[]; phase: PhaseId | null } {
   const phase = phaseId ? phases.find((p) => p.phase_id === phaseId) : undefined;
   const picked = phase ? (branch && phase.day_branches[branch]?.moon_line) || phase.opening[1] : null;

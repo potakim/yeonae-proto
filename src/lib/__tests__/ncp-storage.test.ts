@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 12개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 13개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -530,6 +530,95 @@ describe('/v1 서화 오늘의 연애운·연애 성향 (노션 서화 1.5·4절
     expect(String(rows[0].c)).not.toContain('풀이');
     await s.call('DELETE', '/v1/me', t);
     expect((await s.raw.rows('select count(*)::int as n from seohwa_readings'))[0].n).toBe(0);
+  });
+});
+
+describe('/v1 상담 기억 (노션 최종기획안 1.9·1.9.1·1.9.2)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    s = await setup();
+  });
+  const say = (t: string, room: string, content: string) => s.call('POST', `/v1/rooms/${room}/messages`, t, { requestId: crypto.randomUUID(), content });
+  const REF = '11111111-1111-4111-8111-111111111111';
+
+  it('꺼져 있으면 만들지 않는다. 켠 뒤에 시작한 상담에서만 방마다 최신 요약 한 건을 만든다', async () => {
+    const t = await s.actor();
+    const before = await s.room(t);
+    await say(t, before, '연락이 뜸해졌어');
+    expect((await s.call('GET', '/v1/memories', t)).body).toEqual({ items: [] });
+    expect((await s.raw.rows('select count(*)::int as n from memories'))[0].n).toBe(0);
+
+    s.clock.t = new Date('2026-12-11T04:00:00.000Z');
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    // 켜기 전에 보낸 말이 있는 방은 소급하지 않는다
+    s.clock.t = new Date('2026-12-11T04:01:00.000Z');
+    await say(t, before, '답장이 늦어');
+    expect((await s.call('GET', '/v1/memories', t)).body!.items).toEqual([]);
+    // 켠 뒤에 시작한 방
+    const after = await s.room(t, 'hub-m');
+    await say(t, after, '연락이 줄었어');
+    await say(t, after, '답장도 늦어');
+    const items = (await s.call('GET', '/v1/memories', t)).body!.items;
+    expect(items.length).toBe(1);
+    expect(items[0]).toMatchObject({ character: 'hub-m', topic: 'contact', summary: '연애중 · 연락 빈도' });
+    // 요약은 암호화해 저장한다
+    expect(String((await s.raw.rows("select encode(summary_enc, 'escape') as c from memories"))[0].c)).not.toContain('연락');
+  });
+
+  it('서버에 대화를 저장하지 않는 방은 화면이 보낸 상담 메모로 만든다. 고민이 없으면 만들지 않고 상대 이름·사실 목록은 넣지 않는다', async () => {
+    const t = await s.actor();
+    expect((await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '이별', concern: '헤어진 사람과 재회' })).body).toEqual({ saved: false }); // 꺼짐
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    expect((await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '모름', concern: '' })).body).toEqual({ saved: false });
+    expect((await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '이별', concern: '헤어진 사람과 재회', partner: '지훈', facts: ['3년 만남'] })).body).toEqual({ saved: true });
+    await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '이별', concern: '헤어진 사람과 다시 만나고 싶음' });
+    const items = (await s.call('GET', '/v1/memories', t)).body!.items;
+    expect(items).toMatchObject([{ character: 'saju-master', topic: 'reunion', summary: '이별 · 헤어진 사람과 다시 만나고 싶음' }]);
+    expect(JSON.stringify(items)).not.toContain('지훈');
+  });
+
+  it('요약을 고치고 지울 수 있다. 남의 기억은 건드릴 수 없다', async () => {
+    const a = await s.actor();
+    const b = await s.actor();
+    await s.call('PUT', '/v1/settings/memory', a, { on: true });
+    await s.call('PUT', `/v1/memories/room/${REF}`, a, { character: 'saju-master', situation: '연애중', concern: '자주 다툼' });
+    const id = (await s.call('GET', '/v1/memories', a)).body!.items[0].id;
+    expect((await s.call('PUT', `/v1/memories/${id}`, b, { summary: 'x' })).status).toBe(404);
+    expect((await s.call('DELETE', `/v1/memories/${id}`, b)).status).toBe(404);
+    expect((await s.call('PUT', `/v1/memories/${id}`, a, { summary: '연락 문제로 서운함' })).body!.items[0]).toMatchObject({ summary: '연락 문제로 서운함', topic: 'contact' });
+    expect((await s.call('DELETE', `/v1/memories/${id}`, a)).status).toBe(204);
+    expect((await s.call('GET', '/v1/memories', a)).body!.items).toEqual([]);
+  });
+
+  it('끄면 저장된 기억을 모두 지우고, 다시 켜도 복구되지 않는다. 방을 지우면 그 방의 기억도 지워진다', async () => {
+    const t = await s.actor();
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    const room = await s.room(t);
+    await say(t, room, '연락이 줄었어');
+    await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '연애중', concern: '자주 다툼' });
+    expect((await s.call('GET', '/v1/memories', t)).body!.items.length).toBe(2);
+    await s.call('DELETE', `/v1/rooms/${room}`, t);
+    expect((await s.call('GET', '/v1/memories', t)).body!.items.length).toBe(1);
+    await s.call('DELETE', `/v1/memories/room/${REF}`, t);
+    expect((await s.call('GET', '/v1/memories', t)).body!.items.length).toBe(0);
+    await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'saju-master', situation: '연애중', concern: '자주 다툼' });
+    await s.call('PUT', '/v1/settings/memory', t, { on: false });
+    expect((await s.raw.rows('select count(*)::int as n from memories'))[0].n).toBe(0);
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    expect((await s.call('GET', '/v1/memories', t)).body!.items).toEqual([]);
+  });
+
+  it('서화의 재방문 질문: 켜져 있고 다른 방의 최근 기억에 주제가 있을 때만 그 주제로 묻는다', async () => {
+    const t = await s.actor();
+    const other = '22222222-2222-4222-8222-222222222222';
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBeNull();
+    await s.call('PUT', '/v1/settings/memory', t, { on: true });
+    await s.call('PUT', `/v1/memories/room/${REF}`, t, { character: 'hub-f', situation: '연애중', concern: '자주 다툼' });
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBe('오늘은 다퉜던 일 때문에 왔니?');
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${REF}`, t)).body!.question).toBeNull(); // 같은 방의 기억은 쓰지 않는다
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=first&room=${other}`, t)).body!.question).toBeNull();
+    await s.call('PUT', '/v1/settings/memory', t, { on: false });
+    expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBeNull();
   });
 });
 
