@@ -201,6 +201,16 @@ function Shell() {
     }
     startWith(c);
   };
+  /**
+   * 같은 고민 제안에서 넘어가기 (노션 1.3.1): 확인한 내용만 연결 캐릭터의 새 상담에 첫 메시지로 보낸다.
+   * 원래 상담방은 그대로 두고, 돌아올 수 있게 기억해 둔다. 생년월일 등 다른 방의 정보는 넘기지 않는다.
+   */
+  const [handoffBack, setHandoffBack] = useState<{ character: Character; session: Session } | null>(null);
+  const handoffOut = (target: string, text: string) => {
+    if (target !== 'seohwa' || !current || !session) return; // 다른 짝은 해당 기능을 만들 때 연다
+    setHandoffBack({ character: current, session });
+    openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
+  };
   /** 프로필 '이어서 대화' — 가장 최근 세션 재개 */
   const resumeWith = (c: Character) => {
     const last = store.listSessions(c.id)[0];
@@ -302,6 +312,7 @@ function Shell() {
               setSession(s);
             }}
             initialStarter={starter}
+            backTo={handoffBack && session?.origin === 'handoff' && session.parentId === handoffBack.session.id ? { label: `${handoffBack.character.name.slice(1)}${/[가-힣]$/.test(handoffBack.character.name) && (handoffBack.character.name.charCodeAt(handoffBack.character.name.length - 1) - 0xac00) % 28 ? '이' : ''}랑 계속 이야기하기`, onClick: () => openSession(handoffBack.character, store.getSession(handoffBack.session.id) ?? handoffBack.session) } : undefined}
             go={go}
             onHandoff={(id, text) => {
               const c = byId(id);
@@ -313,7 +324,7 @@ function Shell() {
         )}
         {screen === 'personality' && <PersonalityPage hub={hub} onType={onType} />}
         {screen === 'chat' && chatSession && (
-          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} go={go} profile={{ type: myType, dayPillar }} />
+          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}
         {screen === 'kakao' && <KakaoPage key={kakaoShot ? 'shot' : 'text'} initialMode={kakaoShot ? 'shot' : 'text'} />}

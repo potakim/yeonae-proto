@@ -4430,3 +4430,46 @@ button.chart-cell {
   display: flex;
   gap: 12px;
 }
+/* ── 같은 고민 4회: 특수기능 제안 */
+.handoff-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.handoff-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+.handoff-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--brand-pink);
+  background: var(--card);
+  cursor: pointer;
+}
+.handoff-main small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.handoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.handoff-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--text);
+  font-size: 14px;
+}

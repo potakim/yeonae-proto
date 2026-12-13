@@ -21,6 +21,7 @@ import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/ob
 import { concernQuestion, isBranch, seohwaOpening } from '../seohwa/opening.js';
 import { BadRequest, rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { parseBirth } from '../birth.js';
+import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
 
 export interface V1Options {
@@ -75,6 +76,7 @@ export function createV1(options: V1Options) {
     }
   }
 
+  const worryOf = (r: RoomRow): WorryState => ({ ...EMPTY_WORRY, ...((r.worry ?? {}) as Partial<WorryState>) });
   const roomDto = (r: RoomRow, withDraft = false) => ({
     id: r.id,
     character: r.character,
@@ -93,12 +95,14 @@ export function createV1(options: V1Options) {
           // 메모는 사용자가 말한 사실의 요약이다. 본인에게만 돌려준다 (화면의 '기억 지우기'·이어서 상담에 쓰인다)
           memo: r.memoEnc ? openJson<ChatMemo>(keyring, r.memoEnc, aad.memo(r.id)) : null,
           episodes: r.episodes,
+          // 특수기능 제안이 아직 열려 있는지 (닫았거나 보냈으면 선택지를 다시 보이지 않는다)
+          handoffOpen: worryOf(r).shown && !worryOf(r).declined && !worryOf(r).accepted,
         }
       : {}),
   });
 
   const messageDto = (m: MessageRow) => {
-    const { card, safety, evidence, noReply } = m.meta as { card?: string; safety?: unknown; evidence?: unknown; noReply?: boolean };
+    const { card, safety, evidence, noReply, handoff, handoffClosed } = m.meta as { card?: string; safety?: unknown; evidence?: unknown; noReply?: boolean; handoff?: string; handoffClosed?: string };
     return {
       id: m.id,
       seq: m.seq,
@@ -108,6 +112,8 @@ export function createV1(options: V1Options) {
       ...(safety ? { safety } : {}),
       ...(evidence ? { evidence } : {}),
       ...(noReply ? { noReply: true } : {}),
+      ...(handoff ? { handoff } : {}),
+      ...(handoffClosed ? { handoffClosed } : {}),
       createdAt: m.createdAt.toISOString(),
     };
   };
@@ -257,6 +263,20 @@ export function createV1(options: V1Options) {
     return c.body(null, 204);
   });
 
+  // 특수기능 제안에 답한다: decline = 상담사와 계속(이 고민으로는 다시 제안하지 않는다), accept = 보낼 내용을 확인하고 보냈다. 턴을 쓰지 않는다
+  v1.post('/rooms/:id/handoff', async (c) => {
+    const room = await ownRoom(c.get('actorId'), c.req.param('id'));
+    if (!room) return fail(c, 404, '없는 대화방이에요.');
+    const body = await readBody(c, 200);
+    if (body instanceof Response) return body;
+    if (body.action !== 'decline' && body.action !== 'accept') return fail(c, 400, 'action 을 확인해 주세요.');
+    const st = worryOf(room);
+    if (!st.shown) return fail(c, 409, '열린 제안이 없어요.', 'no_offer');
+    const next = body.action === 'decline' ? { ...st, declined: true } : { ...st, accepted: true };
+    await db.update(rooms).set({ worry: next }).where(eq(rooms.id, room.id));
+    return c.json({ target: handoffOf(room.character)?.target ?? null, ...next });
+  });
+
   /* ───────────── 메시지 전송과 답변 ───────────── */
 
   const finish = (id: string, attempt: number, error: string) =>
@@ -367,13 +387,16 @@ export function createV1(options: V1Options) {
         await finish(requestId, attempt, `chat_${response.status}`);
         return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
       }
-      const out = (await response.json()) as { reply?: string; silent?: boolean; card?: string; memo?: unknown; safety?: unknown; episodes?: unknown; meta?: { model?: string | null; promptVersion?: string } };
+      const out = (await response.json()) as { reply?: string; silent?: boolean; card?: string; memo?: unknown; safety?: unknown; episodes?: unknown; worry?: { kind: WorryKind; fit: boolean; requested: boolean }; meta?: { model?: string | null; promptVersion?: string } };
       const reply = typeof out.reply === 'string' ? out.reply : '';
       const silent = !!out.silent || !reply;
       const card = CARDS.find((k) => k === out.card) ?? 'none';
       const topic = first && typeof body.topic === 'string' && body.topic.length <= 80 ? body.topic.trim() : '';
       const nextMemo = sanitizeMemo(out.memo ?? memo);
       const nextEpisodes = out.episodes && typeof out.episodes === 'object' ? out.episodes : room.episodes;
+      // 같은 고민 횟수와 특수기능 제안 (노션 1.3.1). 답이 정상 저장될 때만 센다. 소개 말풍선은 화면의 고정 문구이고 턴을 쓰지 않는다
+      const pair = handoffOf(room.character);
+      const worry = out.worry && reply ? nextWorry(worryOf(room), { ...out.worry, first, ready: !!pair?.ready }) : null;
 
       const saved = await db.transaction(async (tx) => {
         const [locked] = await tx.select({ nextSeq: rooms.nextSeq }).from(rooms).where(eq(rooms.id, room.id)).for('update');
@@ -384,7 +407,7 @@ export function createV1(options: V1Options) {
         rows.push({ id: userId, roomId: room.id, seq: locked.nextSeq, sender: 'user', contentEnc: seal(keyring, content, aad.content(userId)), meta: silent ? { noReply: true } : {}, requestId, createdAt: t });
         if (!silent) {
           const replyId = crypto.randomUUID();
-          const meta = { card, ...(out.safety ? { safety: out.safety } : {}), model: out.meta?.model ?? null, promptVersion: out.meta?.promptVersion ?? null };
+          const meta = { card, ...(out.safety ? { safety: out.safety } : {}), ...(worry?.offer && pair ? { handoff: pair.target } : {}), ...(worry?.closed && pair ? { handoffClosed: pair.targetName } : {}), model: out.meta?.model ?? null, promptVersion: out.meta?.promptVersion ?? null };
           rows.push({ id: replyId, roomId: room.id, seq: locked.nextSeq + 1, sender: 'character', contentEnc: seal(keyring, reply, aad.content(replyId)), meta, requestId, createdAt: t });
         }
         if (trimmed) await tx.update(messages).set({ contentEnc: seal(keyring, trimmed.content, aad.content(trimmed.id)) }).where(and(eq(messages.id, trimmed.id), eq(messages.roomId, room.id)));
@@ -395,6 +418,7 @@ export function createV1(options: V1Options) {
             nextSeq: locked.nextSeq + rows.length,
             updatedAt: t,
             memoEnc: sealJson(keyring, nextMemo, aad.memo(room.id)),
+            ...(worry ? { worry: worry.state } : {}),
             ...(out.episodes && typeof out.episodes === 'object' ? { episodes: out.episodes } : {}),
             ...(topic ? { topicEnc: seal(keyring, topic, aad.topic(room.id)) } : {}),
           })

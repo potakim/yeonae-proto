@@ -113,7 +113,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 13개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -620,6 +620,79 @@ describe('/v1 상담 기억 (노션 최종기획안 1.9·1.9.1·1.9.2)', () => {
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}&fresh=1`, t)).body!.question).toBeNull(); // 새 고민에는 쓰지 않는다
     await s.call('PUT', '/v1/settings/memory', t, { on: false });
     expect((await s.call('GET', `/v1/seohwa/opening?visit=return&room=${other}`, t)).body!.question).toBeNull();
+  });
+});
+
+describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안 1.3.1)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  let next: { worry: string; fit: boolean; requested: boolean };
+  beforeEach(async () => {
+    next = { worry: 'same_worry', fit: false, requested: false };
+    let n = 0;
+    s = await setup(async () => {
+      n += 1;
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '이별', concern: '헤어진 사람 생각', partner: '', facts: [] }, reply: `답 ${n}`, card: 'none', episode_use: 'none', worry: next.worry, handoff_fit: next.fit, handoff_requested: next.requested }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+  });
+  const say = async (t: string, room: string, content = '그 사람이 자꾸 생각나') => (await s.call('POST', `/v1/rooms/${room}/messages`, t, { requestId: crypto.randomUUID(), content })).body!.messages.find((m: any) => m.sender === 'character');
+  const state = async (room: string) => (await s.raw.rows(`select worry from rooms where id = '${room}'`))[0].worry as { count: number; shown: boolean; declined: boolean; accepted: boolean };
+
+  it('같은 고민의 정상 답변이 4회 이상이고 맥락이 맞을 때 한 번만 제안한다. 짧은 반응은 세지 않는다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'hub-f');
+    next.fit = true;
+    for (let i = 0; i < 3; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
+    next.worry = 'small_talk';
+    expect((await say(t, room, 'ㅇㅇ')).handoff).toBeUndefined();
+    expect((await state(room)).count).toBe(3);
+    next.worry = 'same_worry';
+    next.fit = false; // 문답이 진행 중이면 보류
+    expect((await say(t, room)).handoff).toBeUndefined();
+    next.fit = true;
+    expect((await say(t, room)).handoff).toBe('seohwa');
+    expect(await state(room)).toMatchObject({ count: 5, shown: true, declined: false });
+    expect((await s.call('GET', `/v1/rooms/${room}`, t)).body!.room.handoffOpen).toBe(true);
+    // 선택지를 누르지 않고 다음 말을 보내면 닫힌다. 같은 고민으로는 다시 제안하지 않는다
+    const after = await say(t, room);
+    expect(after.handoff).toBeUndefined();
+    expect(after.handoffClosed).toBe('무당 서화');
+    expect((await say(t, room)).handoffClosed).toBeUndefined();
+    expect((await s.call('GET', `/v1/rooms/${room}`, t)).body!.room.handoffOpen).toBe(false);
+  });
+
+  it('거절하면 같은 고민에는 다시 권하지 않고, 새 고민으로 바뀌어 다시 4회가 되면 한 번 더 제안할 수 있다. 직접 요청은 횟수와 무관하다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'hub-f');
+    expect((await s.call('POST', `/v1/rooms/${room}/handoff`, t, { action: 'decline' })).status).toBe(409);
+    next.fit = true;
+    for (let i = 0; i < 4; i += 1) await say(t, room);
+    expect((await s.call('POST', `/v1/rooms/${room}/handoff`, t, { action: 'decline' })).body).toMatchObject({ target: 'seohwa', declined: true });
+    const again = await say(t, room);
+    expect(again.handoff).toBeUndefined();
+    expect(again.handoffClosed).toBeUndefined(); // 이미 버튼으로 닫았다
+    next.worry = 'new_worry';
+    await say(t, room, '이번엔 회사 동료가 신경 쓰여');
+    expect(await state(room)).toMatchObject({ count: 1, shown: false, declined: false });
+    next.worry = 'same_worry';
+    await say(t, room);
+    await say(t, room);
+    expect((await say(t, room)).handoff).toBe('seohwa');
+    await s.call('POST', `/v1/rooms/${room}/handoff`, t, { action: 'accept' });
+    expect(await state(room)).toMatchObject({ accepted: true });
+    // 직접 요청
+    const room2 = await s.room(t, 'hub-f');
+    next.fit = false;
+    next.requested = true;
+    expect((await say(t, room2, '서화한테 사주로 물어보고 싶어')).handoff).toBe('seohwa');
+  });
+
+  it('넘겨받는 화면이 아직 없는 짝(성현·기훈·소영)은 횟수만 세고 제안하지 않는다', async () => {
+    const t = await s.actor();
+    const room = await s.room(t, 'hub-m');
+    next.fit = true;
+    next.requested = true;
+    for (let i = 0; i < 5; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
+    expect(await state(room)).toMatchObject({ count: 5, shown: false });
   });
 });
 

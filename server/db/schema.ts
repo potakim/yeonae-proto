@@ -47,6 +47,7 @@ export const rooms = pgTable('rooms', {
   parentId: uuid('parent_id'),
   partnerId: uuid('partner_id'),
   topicEnc: bytea('topic_enc'),
+  worry: jsonb('worry').notNull().default({}),
   memoEnc: bytea('memo_enc'),
   episodes: jsonb('episodes').notNull().default({}),
   draftEnc: bytea('draft_enc'),

@@ -23,6 +23,11 @@ export interface StoredMsg {
   noReply?: boolean;
   /** 화면이 넣은 고정 대사 (모델의 답이 아님) */
   fixed?: boolean;
+  /** 특수기능 제안이 붙은 답 (노션 1.3.1): 대상(seohwa 등). handoffDone 이면 닫았거나 보낸 제안이다 */
+  handoff?: string;
+  handoffDone?: boolean;
+  /** 선택지를 누르지 않고 다음 말을 보내 닫힌 제안의 캐릭터 이름 */
+  handoffClosed?: string;
   /** 보낸 시각(ms) — 상담 기억을 켠 뒤에 시작한 상담인지 볼 때 쓴다 */
   at?: number;
   /** 서화: 채팅 안에서 본 궁합 결과 (components/CompatCard 의 CompatCardData) */
@@ -71,6 +76,8 @@ export interface RemoteReply {
   memo: ChatMemo | null;
   safety: { category: string } | null;
   episodes?: NonNullable<Session['episodes']>;
+  handoff?: string;
+  handoffClosed?: string;
 }
 
 export interface Partner {

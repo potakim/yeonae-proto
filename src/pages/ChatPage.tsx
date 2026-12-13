@@ -4,6 +4,8 @@ import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
+import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
+import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
@@ -32,6 +34,9 @@ interface Msg {
   fixed?: boolean;
   /** 보낸 시각(ms) */
   at?: number;
+  handoff?: string;
+  handoffDone?: boolean;
+  handoffClosed?: string;
   /** 서화: 채팅 안에서 본 궁합 결과 */
   compat?: CompatCardData;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
@@ -75,6 +80,7 @@ export default function ChatPage({
   fixedReply,
   asyncReply,
   onCompatHandoff,
+  onHandoffOut,
   appendMsgs,
 }: {
   hub: HubCharacter;
@@ -115,6 +121,8 @@ export default function ChatPage({
   asyncReply?: (text: string) => Promise<{ reply: string; evidence?: Evidence[]; notice?: boolean }> | null;
   /** 궁합 결과의 '기훈과 우리 둘의 차이 풀어보기' */
   onCompatHandoff?: (data: CompatCardData) => void;
+  /** 같은 고민 4회 제안에서 '보내기'를 눌렀을 때: 확인한 내용만 연결 캐릭터로 넘긴다 */
+  onHandoffOut?: (target: string, text: string) => void;
   /** 밖에서 만든 말풍선을 대화에 붙인다 (서화: 궁합 결과). n 이 바뀔 때마다 한 번 */
   appendMsgs?: { items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number };
 }) {
@@ -293,6 +301,16 @@ export default function ChatPage({
       }),
   });
 
+  // 특수기능 제안에 답한다 (노션 1.3.1). 턴을 쓰지 않는다
+  const [handoffAt, setHandoffAt] = useState<number | null>(null);
+  const answerHandoff = (i: number, action: 'decline' | 'accept') => {
+    const pair = handoffByTarget(msgs[i]?.handoff);
+    const all = msgs.map((m, k) => (k === i ? { ...m, handoffDone: true, ...(action === 'decline' && pair ? { handoffClosed: pair.targetName } : {}) } : m));
+    setMsgs(all);
+    store.updateSession(session.id, { messages: all });
+    void (store as { feature?: (m: 'POST', p: string, b: unknown) => Promise<unknown> | null }).feature?.('POST', `/v1/rooms/${session.id}/handoff`, { action })?.catch(() => {});
+  };
+
   /** 마지막 사용자 메시지에 대한 답을 받는다. 다시 받을 때도 사용자 메시지는 늘지 않는다 */
   const requestReply = async (next: Msg[], typed: string, userTurnsBefore: number, seenParts?: number) => {
     setLoading(true);
@@ -308,7 +326,7 @@ export default function ChatPage({
         return;
       }
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> };
+      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']>; handoff?: string; handoffClosed?: string };
       // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다
       const remote = store.remoteReply?.(session.id, {
         content: next[next.length - 1].content,
@@ -336,7 +354,9 @@ export default function ChatPage({
         persist(quiet, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
         return;
       }
-      const all: Msg[] = [...next, { role: 'assistant', content: r.reply, card: r.card, ...(r.evidence?.length ? { evidence: r.evidence } : {}) }];
+      // 선택지를 누르지 않고 보냈으면 앞의 제안은 닫힌다. 새 제안이 붙으면 이 답 아래에 보인다
+      const prior = r.handoffClosed || r.handoff ? next.map((m) => (m.handoff && !m.handoffDone ? { ...m, handoffDone: true } : m)) : next;
+      const all: Msg[] = [...prior, { role: 'assistant', content: r.reply, card: r.card, ...(r.evidence?.length ? { evidence: r.evidence } : {}), ...(r.handoff ? { handoff: r.handoff } : {}), ...(r.handoffClosed ? { handoffClosed: r.handoffClosed } : {}) }];
       // 연속 말풍선([[톡]])은 하나씩 순서대로 띄운다. 위기 응답은 한 번에 보여 준다
       if (!r.safety && splitTalk(r.reply).length > 1) {
         stagedShown.current = 1;
@@ -446,6 +466,29 @@ export default function ChatPage({
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
               {m.compat ? <CompatCard data={m.compat} talisman={m.compat.id && persona.id === 'seohwa' ? talismanFor(i) : undefined} onAsk={() => setInput(`${withLabel(m.compat!.label)} 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
+              {m.handoff &&
+                !m.handoffDone &&
+                (() => {
+                  const pair = handoffByTarget(m.handoff);
+                  return pair ? (
+                    <div className="handoff-offer">
+                      <p className="hint center">{HANDOFF_NOTE}</p>
+                      <Bubble who={who} text={pair.intro} />
+                      <div className="handoff-choices">
+                        <button className="handoff-main" onClick={() => setHandoffAt(i)}>
+                          <strong>{pair.main}</strong>
+                          <small>
+                            {pair.targetName} · {pair.condition}
+                          </small>
+                        </button>
+                        <button className="btn-text" onClick={() => answerHandoff(i, 'decline')}>
+                          {pair.stay}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null;
+                })()}
+              {m.handoffClosed && <p className="hint center handoff-closed">{handoffClosedLine(m.handoffClosed)}</p>}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">
                   <div className="intro-who">{CARD_INFO[m.card].who} 소개</div>
@@ -554,6 +597,25 @@ export default function ChatPage({
           보내기
         </button>
       </div>
+      {handoffAt !== null &&
+        (() => {
+          const pair = handoffByTarget(msgs[handoffAt]?.handoff);
+          return pair ? (
+            <HandoffConfirmSheet
+              pair={pair}
+              concern={memo.concern}
+              facts={memo.facts.filter((f) => !f.startsWith('[')).slice(0, 4)}
+              transcript={msgs.filter((m) => m.role === 'user').map((m) => m.content)}
+              ask={pair.target === 'seohwa' ? '우리 인연의 흐름과 재회운이 궁금해요.' : ''}
+              onCancel={() => setHandoffAt(null)}
+              onSend={(text) => {
+                answerHandoff(handoffAt, 'accept');
+                setHandoffAt(null);
+                onHandoffOut?.(pair.target, text);
+              }}
+            />
+          ) : null;
+        })()}
       {memorySheet && <MemorySheet onChoose={(r) => void chooseMemory(r)} onClose={() => setMemorySheet(false)} />}
       {sidebar && (
         <ChatSidebar

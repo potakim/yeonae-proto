@@ -178,6 +178,8 @@ export interface V2Input {
   talkSplit?: boolean;
   /** 말투 설정을 따르는 캐릭터인지 (고은·기훈은 반말 고정이라 false) */
   speechSetting?: boolean;
+  /** 같은 고민 4회 제안의 짝 (노션 1.3.1). 있으면 고민 분류와 연결 필요 여부를 함께 보고한다 */
+  handoff?: { targetName: string; reason: string; fit: string } | null;
 }
 
 function v2Intro(persona: Persona, gender: UserGender | null): string {
@@ -215,7 +217,13 @@ ${JSON.stringify({ character_prompt: v2.characterPrompt, reference_material: { c
 ## 참고 사례 사용 보고 (episode_use)
 - reference_material.episodes 가 비어 있으면 none.
 - 사례의 장면을 이번 답에서 실제로 들려줬으면 told, 결말 없이 한 문장으로 예고만 했으면 teased, 쓰지 않았으면 none.
-- example_input 과 scene 은 사용자가 겪은 일이 아니야. memo 에 옮기지 마.${why}`;
+- example_input 과 scene 은 사용자가 겪은 일이 아니야. memo 에 옮기지 마.${why}
+
+## 고민 분류 보고 (worry · handoff_fit · handoff_requested) — 답의 내용이나 말투에는 영향을 주지 않는다
+- worry: 사용자의 이번 말이 이 상담방에서 다뤄 온 고민과 같은지. same_worry(같은 대상·같은 상황을 다른 말로 다시 묻거나 세부 사정을 덧붙임) / new_worry(다른 대상이나 다른 상황의 새 고민) / small_talk(인사·감사·'ㅇㅇ' 같은 짧은 반응) / safety(위험 신호). 첫 고민은 same_worry.
+- handoff_fit: ${v2.handoff ? `지금 하던 문답이 한 차례 정리됐고, 사용자가 '${v2.handoff.fit}'에 해당해 ${v2.handoff.targetName}(${v2.handoff.reason})에게 연결하면 도움이 될 때만 true. 그냥 들어 달라고 했거나 문답·정리가 진행 중이면 false.` : '항상 false.'}
+- handoff_requested: ${v2.handoff ? `사용자가 이번 말에서 ${v2.handoff.targetName}이나 그 기능(${v2.handoff.reason})을 직접 요청했을 때만 true.` : '항상 false.'}
+- 연결·추천은 앱이 따로 보여 준다. 네 답에서 다른 캐릭터를 소개하거나 권하지 마.`;
 }
 
 export function chatSystem(
@@ -341,8 +349,11 @@ export const chatSchemaV2 = {
   properties: {
     ...chatSchema.properties,
     episode_use: { type: 'string', enum: [...EPISODE_USES], description: '이번 답에서 참고 사례를 어떻게 썼는지 (없거나 안 썼으면 none)' },
+    worry: { type: 'string', enum: ['same_worry', 'new_worry', 'small_talk', 'safety'], description: '이번 사용자 말이 이 방의 고민과 같은지' },
+    handoff_fit: { type: 'boolean', description: '문답이 정리됐고 연결 캐릭터가 도움이 될 맥락인지' },
+    handoff_requested: { type: 'boolean', description: '사용자가 연결 캐릭터나 그 기능을 직접 요청했는지' },
   },
-  required: [...chatSchema.required, 'episode_use'],
+  required: [...chatSchema.required, 'episode_use', 'worry', 'handoff_fit', 'handoff_requested'],
 };
 
 export const MAX_TURNS = 20;

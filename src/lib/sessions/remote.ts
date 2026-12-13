@@ -52,6 +52,8 @@ interface MessageDto {
   card?: string;
   safety?: { category: string } | null;
   noReply?: boolean;
+  handoff?: string;
+  handoffClosed?: string;
   createdAt: string;
 }
 interface SendResult {
@@ -70,7 +72,7 @@ export interface RemoteOptions {
 const toStored = (m: MessageDto): StoredMsg =>
   m.sender === 'user'
     ? { role: 'user', content: m.content, ...(m.noReply ? { noReply: true } : {}) }
-    : { role: 'assistant', content: m.content, ...(m.card ? { card: m.card } : {}) };
+    : { role: 'assistant', content: m.content, ...(m.card ? { card: m.card } : {}), ...(m.handoff ? { handoff: m.handoff } : {}), ...(m.handoffClosed ? { handoffClosed: m.handoffClosed } : {}) };
 
 export class RemoteSessionStore extends LocalSessionStore {
   /** 서버 저장을 쓸 수 있는가 (/healthz 로 확인) */
@@ -183,7 +185,8 @@ export class RemoteSessionStore extends LocalSessionStore {
         ...(detail.room.parentId ? { parentId: detail.room.parentId } : {}),
         ...(cached?.partnerId ? { partnerId: cached.partnerId } : {}),
         memo: detail.room.memo ?? EMPTY_MEMO,
-        messages: detail.messages.map(toStored),
+        // 닫았거나 보낸 제안은 선택지를 다시 보이지 않는다
+        messages: detail.messages.map(toStored).map((m) => (m.handoff && !(detail.room as { handoffOpen?: boolean }).handoffOpen ? { ...m, handoffDone: true } : m)),
         ...(detail.room.episodes && 'told' in detail.room.episodes ? { episodes: detail.room.episodes } : {}),
         ...(detail.room.topic ? { topic: detail.room.topic } : {}),
         pinned: detail.room.pinned,
@@ -341,6 +344,8 @@ export class RemoteSessionStore extends LocalSessionStore {
       card: reply?.card ?? 'none',
       memo: result.memo,
       safety: reply?.safety ?? null,
+      ...(reply?.handoff ? { handoff: reply.handoff } : {}),
+      ...(reply?.handoffClosed ? { handoffClosed: reply.handoffClosed } : {}),
       ...(result.episodes && 'told' in result.episodes ? { episodes: result.episodes } : {}),
     };
   }

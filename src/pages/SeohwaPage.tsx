@@ -141,6 +141,7 @@ export default function SeohwaPage({
   initialStarter = null,
   go,
   onHandoff,
+  backTo,
   profile,
 }: {
   hub: HubCharacter;
@@ -157,6 +158,8 @@ export default function SeohwaPage({
   go: (s: Screen) => void;
   /** 연애상담으로 이어가기: 고른 상담사의 새 상담을 열고 확인한 문장을 보낸다 */
   onHandoff?: (characterId: string, text: string) => void;
+  /** 다른 상담사가 소개해 넘어온 방: 원래 상담방으로 돌아가는 칩 */
+  backTo?: { label: string; onClick: () => void };
   profile: { type: string | null; dayPillar: string | null };
 }) {
   const store = useSessionStore();
@@ -256,7 +259,8 @@ export default function SeohwaPage({
 
   const ensureSession = (): Session => {
     const s = session ?? sessions[0] ?? store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
-    if (initialStarter && s.messages.length === 0 && !store.getDraft(s.id)) store.setDraft(s.id, initialStarter);
+    // 넘어온 고민(handoff)은 사용자가 이미 확인하고 보낸 것이라 초안으로 두지 않고 바로 보낸다 (아래 autoSend)
+    if (initialStarter && s.origin !== 'handoff' && s.messages.length === 0 && !store.getDraft(s.id)) store.setDraft(s.id, initialStarter);
     if (!session) onSession(s);
     return s;
   };
@@ -415,7 +419,9 @@ export default function SeohwaPage({
       />
     );
   }
-  const offering = noUserYet && !obangSkip && !!obang?.offer && !obang.today;
+  // 다른 상담사에게서 넘어온 방: 이미 보낸 고민을 다시 묻지 않고 오방기 추첨도 생략한다 (노션 1.3.1 「특수기능 첫 화면」)
+  const handed = live.origin === 'handoff';
+  const offering = !handed && noUserYet && !obangSkip && !!obang?.offer && !obang.today;
   const drewHere = !!obang?.today && obangRoom === session.id;
   const oldest = [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0];
   const firstRoom = !oldest || oldest.id === session.id;
@@ -461,6 +467,11 @@ export default function SeohwaPage({
           onClose={() => setCompatOpen(false)}
         />
       )}
+      {backTo && (
+        <button className="btn-text seohwa-back" onClick={backTo.onClick}>
+          ← {backTo.label}
+        </button>
+      )}
       {cell && (
         <CharReadingSheet
           cell={cell}
@@ -487,7 +498,7 @@ export default function SeohwaPage({
         onOpenSaju={() => setView('saju')}
         greetLines={[
           ...(opening ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again]),
-          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : [askLine ?? SEOHWA_LINES.ask]),
+          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : handed ? [] : [askLine ?? SEOHWA_LINES.ask]),
         ]}
         afterGreeting={
           offering ? (
@@ -505,6 +516,7 @@ export default function SeohwaPage({
         injectDraft={inject}
         topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setBirthEdit(true) }}
+        autoSend={handed && noUserYet ? initialStarter : null}
         appendMsgs={append}
         onCompatHandoff={onHandoff ? setHandoff : undefined}
         asyncReply={(text) => {
