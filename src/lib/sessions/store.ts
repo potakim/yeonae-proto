@@ -254,6 +254,17 @@ export function titleFrom(text: string): string {
   return (t.length > 22 ? `${t.slice(0, 22)}…` : t) || '새 상담';
 }
 
+/**
+ * 대화방 기본 이름: 첫 말을 보낸 날짜 (한국 시간). 예: "12월 13일 상담", 같은 날 두 번째부터 "12월 13일 상담 2".
+ * 첫 말에서 이름을 따면 대화방 목록에 고민이 드러나서 날짜로 바꿨다 (2026-12-13). 사용자는 '이름 수정'으로 바꿀 수 있다.
+ */
+export function dateTitle(now: number, taken: string[] = []): string {
+  const k = new Date(now + 9 * 3600_000);
+  const base = `${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 상담`;
+  if (!taken.includes(base)) return base;
+  for (let i = 2; ; i++) if (!taken.includes(`${base} ${i}`)) return `${base} ${i}`;
+}
+
 export function formatWhen(ts: number, now = Date.now()): string {
   const d = now - ts;
   if (d < 60_000) return '방금';

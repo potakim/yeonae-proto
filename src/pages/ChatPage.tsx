@@ -3,7 +3,7 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo } from '../lib/ai/chat';
 import { useSessionStore } from '../lib/sessions/context';
-import { titleFrom, type Session } from '../lib/sessions/store';
+import { dateTitle, type Session } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
 import { PERSONAS, genderOfHub, pick } from '../lib/ai/personas';
 import { CrystalBall, TarotCardView, TarotPick } from '../components/Tarot';
@@ -129,12 +129,12 @@ export default function ChatPage({
     await submit(typed, typed);
   };
 
-  const persist = (all: Msg[], typed: string, userTurnsBefore: number, nextMemo: ChatMemo = memo, nextEpisodes = episodes) =>
+  const persist = (all: Msg[], _typed: string, userTurnsBefore: number, nextMemo: ChatMemo = memo, nextEpisodes = episodes) =>
     store.updateSession(session.id, {
       messages: all,
       memo: nextMemo,
       ...(nextEpisodes ? { episodes: nextEpisodes } : {}),
-      ...(session.title === '새 상담' && userTurnsBefore === 0 ? { title: titleFrom(typed) } : {}),
+      ...(session.title === '새 상담' && userTurnsBefore === 0 ? { title: dateTitle(Date.now(), store.listSessions(character.id).filter((s) => s.id !== session.id).map((s) => s.title)) } : {}),
     });
 
   /** 타로 [1] 질문 → 서버가 정규화·추첨 (카드는 아직 안 온다). 질문이 아니면 카드 없이 바로 답 */

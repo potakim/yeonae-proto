@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LocalSessionStore, memoForContinue, memoForNew, memoForPartner, titleFrom } from '../sessions/store';
+import { LocalSessionStore, memoForContinue, memoForNew, memoForPartner, dateTitle, titleFrom } from '../sessions/store';
 
 function mem() {
   const m = new Map<string, string>();
@@ -71,5 +71,13 @@ describe('세션 저장소 (§7)', () => {
     expect(titleFrom('연락할까요?\n[카드: 별 (정방향)]')).toBe('연락할까요?');
     expect(titleFrom('가'.repeat(30))).toBe('가'.repeat(22) + '…');
     expect(titleFrom('   ')).toBe('새 상담');
+  });
+
+  it('대화방 기본 이름은 첫 말이 아니라 날짜다 (한국 시간, 같은 날은 번호)', () => {
+    const t = Date.UTC(2026, 11, 13, 13, 30); // 한국 12-13 22:30
+    expect(dateTitle(t)).toBe('12월 13일 상담');
+    expect(dateTitle(t, ['12월 13일 상담'])).toBe('12월 13일 상담 2');
+    expect(dateTitle(t, ['12월 13일 상담', '12월 13일 상담 2'])).toBe('12월 13일 상담 3');
+    expect(dateTitle(Date.UTC(2026, 11, 13, 15, 30))).toBe('12월 14일 상담'); // 한국은 자정을 넘겼다
   });
 });
