@@ -28,6 +28,38 @@ describe('서화 답변 프롬프트 (노션 서화 6.1·6.2)', () => {
     expect(stageOf([], '오늘 결혼운 봐줘')).toBe('marriage');
   });
 
+  it('궁합 단계: 상대 정보가 함께 오면 서버가 계산한 두 사람의 결과로 답하고, 점수는 계산값을 돌려준다 (노션 6.1 compatibility)', async () => {
+    const { handleChat } = await import('../../../api/chat');
+    let system = '';
+    const res = await handleChat(
+      new Request('http://x/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          character: 'seohwa',
+          birth: { year: 1990, month: 5, day: 20, hour: 9, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female' },
+          partner: { label: '지훈<b>', birth: { year: 1988, month: 3, day: 15, hour: null, minute: 0, isLunar: false, isLeapMonth: false, gender: 'male' } },
+          messages: [{ role: 'user', content: '지훈와의 궁합을 봐줘.' }],
+        }),
+      }),
+      {
+        env: {},
+        callModel: async (args) => {
+          system = String(args.system);
+          return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '모름', concern: '', partner: '', facts: [] }, reply: '자네와 지훈은 서로 기대는 데가 있구나.', card: 'none', evidence: [] }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        },
+      },
+    );
+    const out = (await res.json()) as { reply: string; compat: { label: string; score: number; grade: string } };
+    expect(res.status).toBe(200);
+    expect(system).toContain('"stage":"compatibility"');
+    expect(system).toContain('"compatibility_context":{"score":');
+    expect(system).not.toContain('"compatibility_requested"');
+    expect(out.compat.label).toBe('지훈b');
+    expect(out.compat.score).toBeGreaterThanOrEqual(15);
+    expect(out.reply).toContain('자네');
+  });
+
   it('주제: 재회·도화·새 인연', () => {
     expect(topicOf('헤어진 사람과 다시 만날 수 있을까요?')).toBe('reunion');
     expect(topicOf('도화·매력')).toBe('dohwa');

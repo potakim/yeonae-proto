@@ -70,6 +70,7 @@ export default function ChatPage({
   injectDraft,
   fixedReply,
   asyncReply,
+  onCompatHandoff,
   appendMsgs,
 }: {
   hub: HubCharacter;
@@ -107,7 +108,9 @@ export default function ChatPage({
   /** 보낸 문장에 모델 대신 고정 대사로 답할 때 그 대사를 돌려준다 (서화: 오방기를 뽑겠다는 말). 아니면 null */
   fixedReply?: (text: string) => string | null;
   /** 보낸 말이 상담 답변이 아니라 따로 세는 결과(서화: 오늘의 연애운·연애 성향)면 그 결과를 돌려준다. 해당 없으면 null */
-  asyncReply?: (text: string) => Promise<{ reply: string; evidence?: Evidence[] }> | null;
+  asyncReply?: (text: string) => Promise<{ reply: string; evidence?: Evidence[]; notice?: boolean }> | null;
+  /** 궁합 결과의 '기훈과 우리 둘의 차이 풀어보기' */
+  onCompatHandoff?: (data: CompatCardData) => void;
   /** 밖에서 만든 말풍선을 대화에 붙인다 (서화: 궁합 결과). n 이 바뀔 때마다 한 번 */
   appendMsgs?: { items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number };
 }) {
@@ -281,7 +284,7 @@ export default function ChatPage({
       const special = asyncReply?.(next[next.length - 1].content) ?? null;
       if (special) {
         const s = await special;
-        const all: Msg[] = [...next, { role: 'assistant', content: s.reply, ...(s.evidence?.length ? { evidence: s.evidence } : {}) }];
+        const all: Msg[] = [...next, { role: 'assistant', content: s.reply, ...(s.notice ? { fixed: true } : {}), ...(s.evidence?.length ? { evidence: s.evidence } : {}) }];
         if (s.evidence?.length) onEvidence?.(s.evidence);
         setMsgs(all);
         persist(all, typed, userTurnsBefore);
@@ -422,7 +425,7 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              {m.compat ? <CompatCard data={m.compat} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
+              {m.compat ? <CompatCard data={m.compat} onAsk={() => setInput(`${m.compat!.label}와의 궁합에서 제일 조심할 점이 뭐야?`)} onHandoff={onCompatHandoff ? () => onCompatHandoff(m.compat!) : undefined} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">

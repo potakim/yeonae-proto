@@ -6,7 +6,9 @@ import type { ReadingKind } from './reading';
 
 export interface ReadingResult {
   kind: ReadingKind;
-  reply: string;
+  reply?: string;
+  /** 무료분을 이미 썼고 조건(원국)이 바뀌어 새로 만들 수 없다 */
+  blocked?: 'free_used';
   evidence?: Evidence[];
   /** 이미 본 결과를 다시 보여 준 것 */
   reused: boolean;

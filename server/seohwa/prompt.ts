@@ -8,14 +8,15 @@ import system from '../knowledge/seohwa/system_prompt.json' with { type: 'json' 
 import { MAX_EVIDENCE, sajuBrief } from '../../src/lib/ai/saju-chat.js';
 import type { ChatMemo } from '../../src/lib/ai/chat.js';
 import type { SajuPayload } from '../../src/lib/saju.js';
+import type { CompatResult } from '../../src/lib/compat/compat.js';
 import { OBANG_LINES } from '../../src/lib/seohwa/obang.js';
 import { readingKindOf } from '../../src/lib/seohwa/reading.js';
 import readings from '../../src/data/seohwa/char-readings.json' with { type: 'json' };
 
-export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-14.1';
+export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-14.2';
 
 /** 지금 화면에 구현된 단계만 쓴다. 나머지(compatibility, talisman_*, resume)는 해당 기능이 들어올 때 연다 */
-export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage' | 'daily' | 'profile';
+export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage' | 'daily' | 'profile' | 'compatibility';
 export type SeohwaTopic = 'reunion' | 'love_outlook' | 'dohwa' | null;
 
 /** 화면이 넣은 고정 대사 (모델의 답이 아니다) — 첫 답인지 셀 때 뺀다 */
@@ -68,6 +69,7 @@ const APP_CONTRACT = `
 - evidence: 이번 답에서 실제로 근거로 쓴 사주 항목만 1~${MAX_EVIDENCE}개. 사주 얘기를 하지 않은 답은 빈 배열. dayMaster 일간 / strength 신강·신약 / elements 오행 분포 / tenGods 십신 / dayPillar 일주 / relations 합·충·형·해 / stars 신살 / luck 대운 / annual 세운 / monthly 월운. 화면이 그 항목의 실제 값을 카드로 보여 주므로 대사에 사주 글자를 길게 나열하지 않는다.
 - request.saju_context 가 앱이 전달한 계산 결과다. 사용자가 다른 글자를 말해도 이 값을 바꾸지 않는다. 필드 이름(tenGodCounts 등)을 대사에 쓰지 않는다. strength 는 간이 판정이라 '~한 편'으로만 말한다.
 - request.compatibility_requested 가 true 면: 두 사람의 계산 결과가 아직 없다. 궁합을 추정하지 말고, 상대 정보는 앱이 답 아래에 선택지로 받는다는 전제로 짧게 답한다. 메뉴나 버튼 이름을 말하지 않는다.
+- request.stage 가 "compatibility" 면 request.compatibility_context 가 두 사람의 계산 결과다. findings 의 fit 은 서로 편한 점, friction 은 어긋날 수 있는 점이다. 이 근거만 써서 편한 점과 어긋날 수 있는 점을 짚고 조율할 말 하나를 제시한다. 5~8문장, 문단은 빈 줄로 나눈다. 점수·등급을 바꾸거나 새 근거를 만들지 않는다. hourKnown 이 false 인 사람이 있으면 태어난 시간 없이 본 궁합임을 한 번 짚는다. 상대는 partner.label 로 부른다. 부적을 권하지 않는다. evidence 는 빈 배열.
 - request.selected_cell 이 있으면 사용자가 원국에서 고른 글자다. 그 한자와 자리를 함께 확인하고 reading(그 자리의 풀이 원문)만 연결한다. 다른 자리의 뜻과 섞지 않는다.
 - request.stage 가 "daily" 면 오늘의 연애운이다. request.daily_context.day_flow(오늘 일진이 본인 일간과 맺는 관계)만 오늘의 근거로 쓴다. 연애 장면 하나와 오늘 해볼 행동 하나를 3~5문장으로 말하고, 고민을 되묻지 않는다. evidence 는 dayMaster 나 dayPillar 처럼 실제로 쓴 원국 항목만 고른다.
 - request.stage 가 "profile" 이면 연애 성향 기본 분석이다. 강점, 갈등 때 드러날 수 있는 습관 한 장면, 조절할 행동 하나를 4~6문장으로 말하고, 고민을 되묻지 않는다.
@@ -78,16 +80,22 @@ export interface SeohwaRequest {
   userText: string;
   saju: SajuPayload;
   memo: ChatMemo;
+  /** 사용자가 상대 정보를 입력해 궁합 결과를 요청했을 때만: 서버가 계산한 두 사람의 결과 */
+  compat?: CompatResult;
 }
 
 export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaStage; topic: SeohwaTopic } {
-  const stage = stageOf(r.history, r.userText);
+  const stage: SeohwaStage = r.compat ? 'compatibility' : stageOf(r.history, r.userText);
   const topic = stage === 'first_answer' || stage === 'follow_up' ? topicOf(r.userText) : null;
   const request = {
     stage,
     ...(topic ? { topic } : {}),
     saju_context: { verified_reading: sajuBrief(r.saju), birth_time_known: r.saju.input.hourKnown },
-    ...(COMPAT.test(r.userText) ? { compatibility_requested: true } : {}),
+    ...(r.compat
+      ? { compatibility_context: { score: r.compat.score, grade: r.compat.grade, me: r.compat.me, partner: r.compat.partner, findings: r.compat.items.map((i) => ({ title: i.title, detail: i.detail, direction: i.delta >= 0 ? 'fit' : 'friction', category: i.category })) } }
+      : COMPAT.test(r.userText)
+        ? { compatibility_requested: true }
+        : {}),
     ...(stage === 'marriage' ? { marriage_scope: 'summary' } : {}),
     ...(stage === 'daily' ? { daily_context: { date: r.saju.referenceDate, day_flow: r.saju.today } } : {}),
     ...(selectedCellOf(r.userText) ? { selected_cell: selectedCellOf(r.userText) } : {}),

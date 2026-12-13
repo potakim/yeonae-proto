@@ -133,6 +133,7 @@ export const seohwaReadings = pgTable(
     actorId: uuid('actor_id').notNull(),
     kind: text('kind').notNull(),
     period: text('period').notNull(),
+    conditionSig: text('condition_sig').notNull().default(''),
     contentEnc: bytea('content_enc').notNull(),
     createdAt: at('created_at').notNull().defaultNow(),
   },

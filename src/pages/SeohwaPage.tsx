@@ -26,7 +26,9 @@ import SeohwaGate from '../components/SeohwaGate';
 import CompatSheet from '../components/CompatSheet';
 import BirthDateSheet from '../components/BirthDateSheet';
 import type { CompatCardData } from '../components/CompatCard';
-import { computeCompat } from '../lib/compat/compat';
+import HandoffSheet from '../components/HandoffSheet';
+import { compatTextOf } from '../components/CompatCard';
+import { READING_FREE_USED } from '../lib/seohwa/reading';
 import { postApi } from '../lib/ai/client';
 import { readingKindOf } from '../lib/seohwa/reading';
 import { seohwaReading } from '../lib/seohwa/reading-client';
@@ -138,6 +140,7 @@ export default function SeohwaPage({
   onSession,
   initialStarter = null,
   go,
+  onHandoff,
   profile,
 }: {
   hub: HubCharacter;
@@ -152,6 +155,8 @@ export default function SeohwaPage({
   /** 프로필·홈에서 고른 질문 — 보내지 않고 입력창에 채워 둔다 */
   initialStarter?: string | null;
   go: (s: Screen) => void;
+  /** 연애상담으로 이어가기: 고른 상담사의 새 상담을 열고 확인한 문장을 보낸다 */
+  onHandoff?: (characterId: string, text: string) => void;
   profile: { type: string | null; dayPillar: string | null };
 }) {
   const store = useSessionStore();
@@ -164,6 +169,7 @@ export default function SeohwaPage({
   const [compatOpen, setCompatOpen] = useState(false);
   const [compatBusy, setCompatBusy] = useState(false);
   const [compatError, setCompatError] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState<CompatCardData | null>(null);
   const [append, setAppend] = useState<{ items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number }>({ items: [], n: 0 });
   const runCompat = async (partner: SajuInput, label: string) => {
     if (!birth) return;
@@ -171,11 +177,12 @@ export default function SeohwaPage({
     setCompatBusy(true);
     setCompatError(null);
     try {
-      const calcResult = computeCompat({ label: '나', saju: calculateSaju(birth.input), mbti: profile.type }, { label: name, saju: calculateSaju(partner), mbti: null });
-      type Reading = { headline: string; summary: string; chemistry: string; communication: string; conflict: string; advice: string; closing: string };
-      const r = await postApi<{ reading: Reading }>('/api/compat', { me: { birth: birth.input, mbti: profile.type, label: '나' }, partner: { birth: partner, mbti: null, label: name } });
-      const data: CompatCardData = { label: name, score: calcResult.score, grade: calcResult.grade, meaning: calcResult.scoreMeaning, ...r.reading };
-      setAppend((v) => ({ items: [{ role: 'assistant', content: `(${name}와의 궁합 풀이) ${data.headline} ${data.summary}`, compat: data }], n: v.n + 1 }));
+      // 서화의 궁합 단계로 답을 받는다. 본인 정보는 저장된 값을 그대로 쓰고 상대 정보만 새로 보낸다
+      const history = ((session ? store.getSession(session.id) : undefined)?.messages ?? []).map(({ role, content }) => ({ role, content }));
+      type Res = { reply: string; safety: unknown; compat?: { label: string; score: number; grade: string } };
+      const r = await postApi<Res>('/api/chat', { character: 'seohwa', birth: birth.input, partner: { birth: partner, label: name }, messages: [...history, { role: 'user', content: `${name}와의 궁합을 봐줘.` }] });
+      const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply } } : { role: 'assistant' as const, content: r.reply };
+      setAppend((v) => ({ items: [item], n: v.n + 1 }));
       setCompatOpen(false);
       setCompatAsk('dismissed');
     } catch (e) {
@@ -418,6 +425,22 @@ export default function SeohwaPage({
           }}
         />
       )}
+      {handoff && onHandoff && (
+        <HandoffSheet
+          draft={`서화에게 ${handoff.label}와의 궁합을 봤어. ${compatTextOf(handoff).replace(/\s+/g, ' ').slice(0, 280)}\n우리 둘의 차이를 어떻게 맞춰 가면 좋을지 얘기하고 싶어.`}
+          targets={[
+            { id: 'hub-m', name: '최기훈', note: '오래 만나는 사이와 결혼 생활에서 차이를 어떻게 조율할지 함께 짚어요' },
+            { id: 'hub-f', name: '김고은', note: '내 마음부터 정리하고 싶을 때' },
+            { id: 'seonghyun', name: '이성현', note: '상대의 행동을 차분히 짚어 보고 싶을 때' },
+            { id: 'soeun', name: '박소영', note: '어떤 말을 꺼낼지 정하고 싶을 때' },
+          ]}
+          onClose={() => setHandoff(null)}
+          onSend={(id, text) => {
+            setHandoff(null);
+            onHandoff(id, text);
+          }}
+        />
+      )}
       {compatOpen && (
         <CompatSheet
           myGender={birth.input.gender}
@@ -476,9 +499,11 @@ export default function SeohwaPage({
         topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setBirthEdit(true) }}
         appendMsgs={append}
+        onCompatHandoff={onHandoff ? setHandoff : undefined}
         asyncReply={(text) => {
           const kind = readingKindOf(text);
-          return kind ? seohwaReading(store, kind, birth.input, text) : null;
+          const pending = kind ? seohwaReading(store, kind, birth.input, text) : null;
+          return pending && kind ? pending.then((r) => (r.blocked || !r.reply ? { reply: READING_FREE_USED[kind], notice: true } : { reply: r.reply, evidence: r.evidence })) : null;
         }}
         fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : isBareMarriageAsk(text) ? MARRIAGE_INTRO : null)}
         afterLastReply={(lastUser) =>

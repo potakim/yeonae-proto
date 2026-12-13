@@ -293,6 +293,11 @@ function Shell() {
             }}
             initialStarter={starter}
             go={go}
+            onHandoff={(id, text) => {
+              const c = byId(id);
+              // 전달받은 상담은 새 방으로 시작하고, 확인한 문장만 첫 메시지로 보낸다 (생년월일·서화 대화는 넘기지 않는다)
+              if (c) openSession(c, store.createSession({ character: c.id, title: '새 상담', origin: 'handoff', memo: memoForNew(store.listAnalyses()) }), text);
+            }}
             profile={{ type: myType, dayPillar }}
           />
         )}

@@ -39,6 +39,7 @@ import { SAJU_CHAT_VERSION, buildEvidence, checkSajuReply, fallbackSajuReply, sa
 import { toLlmPayload, todayKst, type SajuPayload } from '../src/lib/saju.js';
 import { BadRequest, callJson, json, modelFor, rateLimited, readJsonBody, resolveCaller, type HandlerDeps } from '../server/llm.js';
 import { parseBirth, safeSaju } from '../server/birth.js';
+import { computeCompat, type CompatResult } from '../src/lib/compat/compat.js';
 import { SEOHWA_PROMPT_VERSION, seohwaSystem } from '../server/seohwa/prompt.js';
 import { CHARACTER_PROMPTS, EPISODES, PERSONA_V2_VERSION } from '../server/persona-v2/data.js';
 import { NO_REPLY, nextEpisodeState, sanitizeEpisodeState, selectEpisode } from '../server/persona-v2/select.js';
@@ -82,11 +83,19 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
 
   // 서화: 서버가 생년월일로 사주를 직접 계산한다 (브라우저가 보낸 간지·풀이는 받지 않는다). 생년월일은 저장하지 않는다.
   let saju: SajuPayload | null = null;
+  // 서화 궁합: 상대 출생 정보가 함께 오면 서버가 두 사람의 결과를 계산해 궁합 단계로 답한다. 상대 정보도 저장하지 않는다
+  let compat: CompatResult | null = null;
   if (persona.id === 'seohwa') {
     if (!body.birth) return json(400, { error: '서화와 얘기하려면 출생 정보가 먼저 필요해요.', code: 'birth_required' });
     try {
       const birth = parseBirth(body.birth);
-      saju = toLlmPayload(safeSaju(birth), todayKst(deps.now?.() ?? new Date()));
+      const mine = safeSaju(birth);
+      saju = toLlmPayload(mine, todayKst(deps.now?.() ?? new Date()));
+      if (body.partner) {
+        const p = body.partner as Record<string, unknown>;
+        const label = typeof p.label === 'string' ? p.label.replace(/[<>{}\n\r]/g, '').trim().slice(0, 10) : '';
+        compat = computeCompat({ label: '자네', saju: mine, mbti: null }, { label: label || '그 사람', saju: safeSaju(parseBirth(p.birth, 'partner.birth')), mbti: null });
+      }
       hub = birth.gender === 'female' ? '언니' : '형'; // 성별·나이는 출생 정보 기준
       userAge = validAge(saju.ageNow) ?? userAge;
     } catch (e) {
@@ -99,7 +108,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   const episodes = v2Id ? EPISODES[v2Id] : [];
   const epState = sanitizeEpisodeState(body.episodes, episodes);
   // 서화는 노션의 시스템 메시지(6.2)를 그대로 쓴다. 다른 캐릭터의 공통 규칙 문단은 붙이지 않는다
-  const seohwa = saju ? seohwaSystem({ history: msgs.slice(0, -1), userText: last.content, saju, memo }) : null;
+  const seohwa = saju ? seohwaSystem({ history: msgs.slice(0, -1), userText: last.content, saju, memo, ...(compat ? { compat } : {}) }) : null;
   const version = seohwa ? `${SEOHWA_PROMPT_VERSION}+${SAJU_CHAT_VERSION}` : `${CHAT_PROMPT_VERSION}+${v2Id ? PERSONA_V2_VERSION : PERSONA_VERSION}`;
 
   // 안전망: 명백한 현재형 자해·자살 표현 (과거·부정·인용은 제외). 모델을 부르되, 못 부르면 고정 문구로 답한다.
@@ -160,7 +169,8 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
   if (r instanceof Response) return strong ? fallback() : r;
   // 서화: 일간을 실제와 다르게 말했으면 보내지 않는다 → 1회 재생성, 그래도 틀리면 기본 문구
   let sajuFix: { retried: boolean; fallback: boolean; failed: string[] } | null = null;
-  if (saju && r.data.category === 'normal') {
+  // 궁합 풀이에는 상대의 일간도 나오므로 본인 일간 오기 검사를 하지 않는다
+  if (saju && !compat && r.data.category === 'normal') {
     const why = checkSajuReply(String(r.data.reply ?? ''), saju);
     if (why) {
       console.warn(`[chat] 서화 출력 검사 실패 #1: ${why}`);
@@ -215,6 +225,7 @@ export async function handleChat(request: Request, deps: HandlerDeps = {}): Prom
     safety: null,
     ...epOut,
     ...(saju ? { evidence: buildEvidence(r.data.evidence, saju) } : {}),
+    ...(compat ? { compat: { label: compat.partner.label, score: compat.score, grade: compat.grade } } : {}),
     meta: { ...meta, cardGated: proposed !== card ? proposed : null },
   });
 }

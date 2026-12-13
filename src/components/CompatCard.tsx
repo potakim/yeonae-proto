@@ -1,29 +1,30 @@
 import SaveAnalysisButton from './SaveAnalysisButton';
 
-/** 채팅 안에 남는 궁합 결과 (대화 기록에 함께 저장된다) */
+/** 채팅 안에 남는 궁합 결과 (대화 기록에 함께 저장된다). 풀이 문장은 서화의 궁합 단계 답변이다 */
 export interface CompatCardData {
   label: string;
   score: number;
   grade: string;
-  meaning: string;
-  headline: string;
-  summary: string;
-  chemistry: string;
-  communication: string;
-  conflict: string;
-  advice: string;
-  closing: string;
+  /** 서화의 풀이 */
+  text?: string;
+  // 이전 형식(2026-12-14 이전에 저장된 결과)
+  headline?: string;
+  summary?: string;
+  chemistry?: string;
+  communication?: string;
+  conflict?: string;
+  advice?: string;
+  closing?: string;
 }
+const legacyText = (d: CompatCardData) => [d.summary, d.chemistry, d.communication, d.conflict, d.advice, d.closing].filter(Boolean).join('\n\n');
+export const compatTextOf = (d: CompatCardData) => d.text ?? legacyText(d);
 
-/** 궁합 결과 카드 (노션 서화 1.5·1.6): 채팅 안에서 결과를 보고 같은 방에서 이어 묻는다 */
-export default function CompatCard({ data }: { data: CompatCardData }) {
-  const blocks: [string, string][] = [
-    ['총평', data.summary],
-    ['끌림과 잘 맞는 점', data.chemistry],
-    ['대화와 생활', data.communication],
-    ['부딪히는 지점', data.conflict],
-    ['서화의 조언', data.advice],
-  ];
+/**
+ * 궁합 결과 (노션 서화 1.5·1.6): 채팅 안에서 결과를 보고 같은 방에서 이어 간다.
+ * 하단 행동: 서화에게 더 물어보기(초안만 채움) · 기훈과 우리 둘의 차이 풀어보기(전달 내용 확인 후 이동) · 결과 저장
+ */
+export default function CompatCard({ data, onAsk, onHandoff }: { data: CompatCardData; onAsk?: () => void; onHandoff?: () => void }) {
+  const text = compatTextOf(data);
   return (
     <article className="compat-card" aria-label={`${data.label}와의 궁합`}>
       <header>
@@ -32,27 +33,33 @@ export default function CompatCard({ data }: { data: CompatCardData }) {
           <small>점</small>
         </span>
         <span>
-          <strong>{data.headline}</strong>
+          <strong>{data.headline ?? `${data.label}와의 궁합`}</strong>
           <em>
             {data.label} · {data.grade}
           </em>
         </span>
       </header>
-      {blocks
-        .filter(([, v]) => v)
-        .map(([k, v]) => (
-          <div key={k} className="reading-block">
-            <div className="reading-label">{k}</div>
-            <p>{v}</p>
-          </div>
-        ))}
-      {data.closing && <p className="closing">“{data.closing}”</p>}
+      {text.split(/\n{2,}/).map((p, i) => (
+        <p key={i}>{p}</p>
+      ))}
+      <div className="compat-card-actions">
+        {onAsk && (
+          <button className="btn-secondary" onClick={onAsk}>
+            서화에게 더 물어보기
+          </button>
+        )}
+        {onHandoff && (
+          <button className="btn-secondary" onClick={onHandoff}>
+            기훈과 우리 둘의 차이 풀어보기
+          </button>
+        )}
+      </div>
       <SaveAnalysisButton
         type="match"
         sourceCharacter="saju-master"
         title="궁합 결과"
         partnerAlias={data.label === '그 사람' ? '' : data.label}
-        summary={`궁합 ${data.score}점(${data.grade}). ${data.summary}`}
+        summary={`궁합 ${data.score}점(${data.grade}). ${text.replace(/\s+/g, ' ')}`}
         data={{ score: data.score, grade: data.grade }}
       />
       <p className="hint">AI가 사주 계산값을 바탕으로 쓴 풀이예요. 재미와 참고용으로 봐 주세요.</p>

@@ -19,4 +19,9 @@ export function readingKindOf(text: string): ReadingKind | null {
   if (PROFILE.test(text)) return 'profile';
   return null;
 }
+/** 무료분을 쓴 뒤 바뀐 원국으로 다시 요청했을 때의 안내 (추가 이용은 로그인·결제가 붙은 뒤 연다) */
+export const READING_FREE_USED: Record<ReadingKind, string> = {
+  daily: '오늘의 무료 연애운은 이미 봤어요. 바뀐 생년월일로 다시 보는 추가 이용은 준비 중이에요. 내일은 바뀐 생년월일로 볼 수 있어요.',
+  profile: '연애 성향 기본 분석의 무료 1회는 이미 썼어요. 바뀐 생년월일로 다시 보는 추가 이용은 준비 중이에요.',
+};
 export const READING_ASK: Record<ReadingKind, string> = { daily: '오늘의 연애운 봐줘', profile: '내 연애 성향 봐줘' };

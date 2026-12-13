@@ -113,7 +113,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 12개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -500,6 +500,23 @@ describe('/v1 서화 오늘의 연애운·연애 성향 (노션 서화 1.5·4절
     expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth })).body).toMatchObject({ reply: '풀이 2', reused: false });
     s.clock.t = new Date('2026-12-20T03:00:00.000Z');
     expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'profile', birth })).body).toMatchObject({ reply: '풀이 1', reused: true });
+  });
+
+  it('같은 조건(같은 원국)의 결과만 다시 보여 준다. 무료분을 쓴 뒤 생년월일을 바꾸면 이전 결과를 내지 않고 모델도 부르지 않는다', async () => {
+    const t = await s.actor();
+    const other = { ...birth, day: 21 };
+    await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth });
+    await s.call('POST', '/v1/seohwa/reading', t, { kind: 'profile', birth });
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth: other })).body).toEqual({ kind: 'daily', blocked: 'free_used', reused: false });
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'profile', birth: other })).body).toEqual({ kind: 'profile', blocked: 'free_used', reused: false });
+    expect(seen.length).toBe(2);
+    // 원래 생년월일로 돌아오면 그 결과를 다시 본다
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth })).body).toMatchObject({ reply: '풀이 1', reused: true });
+    // 다음 날에는 바뀐 생년월일로 새로 볼 수 있다
+    s.clock.t = new Date('2026-12-11T15:00:00.000Z');
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth: other })).body).toMatchObject({ reply: '풀이 3', reused: false });
+    // 출생 정보 원문은 남기지 않는다
+    expect(String((await s.raw.rows('select condition_sig from seohwa_readings limit 1'))[0].condition_sig)).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it('본문은 암호화해 저장하고, 출생 정보가 없으면 만들지 않으며, 내 데이터를 지우면 함께 지워진다', async () => {

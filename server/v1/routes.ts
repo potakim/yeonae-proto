@@ -18,7 +18,8 @@ import { READING_ASK, READING_KINDS, readingKindOf, type ReadingKind } from '../
 import { createHash, randomInt } from 'node:crypto';
 import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
 import { isBranch, seohwaOpening } from '../seohwa/opening.js';
-import { rateLimited, type Env, type HandlerDeps } from '../llm.js';
+import { BadRequest, rateLimited, type Env, type HandlerDeps } from '../llm.js';
+import { parseBirth } from '../birth.js';
 import { isV2Id } from '../persona-v2/types.js';
 
 export interface V1Options {
@@ -525,10 +526,20 @@ export function createV1(options: V1Options) {
     type Saved = { reply: string; evidence?: unknown[] };
     const find = async () => {
       const [row] = await db.select().from(seohwaReadings).where(and(eq(seohwaReadings.actorId, actorId), eq(seohwaReadings.kind, kind), eq(seohwaReadings.period, period)));
-      return row ? openJson<Saved>(keyring, row.contentEnc, key) : null;
+      return row ? { sig: row.conditionSig, saved: openJson<Saved>(keyring, row.contentEnc, key) } : null;
     };
+    // 같은 조건 = 같은 원국. 출생 정보의 해시로 비교한다 (원문은 남기지 않는다)
+    let sig: string;
+    try {
+      sig = createHash('sha256').update(`reading|${JSON.stringify(parseBirth(body.birth))}`).digest('hex').slice(0, 32);
+    } catch (e) {
+      if (e instanceof BadRequest) return fail(c, 400, e.message);
+      throw e;
+    }
     const had = await find();
-    if (had) return c.json({ kind, ...had, reused: true });
+    if (had && (had.sig === sig || had.sig === '')) return c.json({ kind, ...had.saved, reused: true });
+    // 무료분을 이미 썼고 원국이 바뀌었다 → 이전 결과를 대신 보여 주지 않고 이용 조건을 먼저 확인한다 (4절 「재열람과 추가 요청」)
+    if (had) return c.json({ kind, blocked: 'free_used', reused: false });
 
     // 사용자가 고쳐 보낸 문장이 같은 풀이를 뜻하면 그 문장으로, 아니면 기본 문장으로 요청한다
     const text = typeof body.text === 'string' && body.text.length <= MAX_CHARS && readingKindOf(body.text) === kind ? body.text : READING_ASK[kind];
@@ -546,11 +557,11 @@ export function createV1(options: V1Options) {
     if (out.safety) return c.json({ kind, ...result, reused: false }); // 안전 안내는 결과로 저장하지 않는다
     const inserted = await db
       .insert(seohwaReadings)
-      .values({ actorId, kind, period, contentEnc: sealJson(keyring, result, key), createdAt: now() })
+      .values({ actorId, kind, period, conditionSig: sig, contentEnc: sealJson(keyring, result, key), createdAt: now() })
       .onConflictDoNothing()
       .returning({ kind: seohwaReadings.kind });
     // 거의 동시에 두 번 요청했으면 먼저 저장된 결과가 그날의 결과다
-    if (!inserted.length) return c.json({ kind, ...((await find()) ?? result), reused: true });
+    if (!inserted.length) return c.json({ kind, ...((await find())?.saved ?? result), reused: true });
     return c.json({ kind, ...result, reused: false });
   });
 

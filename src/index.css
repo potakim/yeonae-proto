@@ -4309,3 +4309,45 @@ button.chart-cell {
   line-height: 1.6;
   word-break: keep-all;
 }
+.compat-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* ── 연애상담으로 이어가기 */
+.handoff-sheet textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+}
+.handoff-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.handoff-targets label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.handoff-targets label.on {
+  border-color: var(--brand-pink);
+  background: var(--blue-weak);
+}
+.handoff-targets strong em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--brand-pink);
+  margin-left: 4px;
+}
+.handoff-targets small {
+  display: block;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
