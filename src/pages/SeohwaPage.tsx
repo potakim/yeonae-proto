@@ -1,29 +1,91 @@
 /**
- * 서화 — 채팅방 이원화 (4차 리뷰 2026-11-18).
- *  탭 1 「사주 한눈에 보기」: 출생 정보 입력·원국·운세 (기존 화면)
- *  탭 2 「서화와 채팅」: 내 사주를 근거로 대화. 답 아래에 풀이 근거 카드가 붙는다.
- * 두 탭은 같이 마운트해 두고 숨기기만 한다 (탭을 오가도 입력·대화 상태가 유지되게).
+ * 무당 서화 — 채팅 하나 (노션 서화 문서 IA·1.1·1.2, 2026-12-13 개편).
+ *  별도 기능 메뉴·탭이 없다. 신당 입장 → 첫인사 → (없으면) 출생정보 → 고민 질문 → 채팅 안의 원국과 답.
+ *  「사주 한눈에 보기」는 채팅에서 여는 화면이고, 생년월일 변경은 프로필 줄의 ☰ 에서 한다.
+ *  아직 없는 것: 달 인사·오방기·글자 풀이 시트(다음 묶음), 로그인·턴(서버 단계).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import SajuPage from './SajuPage';
 import ChatPage from './ChatPage';
+import BirthForm from '../components/BirthForm';
+import { Avatar } from '../components/CharacterRow';
 import type { Character } from '../data/characters';
 import type { StoredBirth } from '../lib/birth-store';
-import type { Evidence } from '../lib/ai/saju-chat';
-import type { SajuInput } from '../lib/saju';
-import type { BirthPlace } from '../data/regions';
+import { defaultBirth } from '../lib/birth-defaults';
+import { placeOfLongitude, type BirthPlace } from '../data/regions';
+import { PILLAR_KEYS, PILLAR_LABEL, calculateSaju, type SajuInput, type SajuResult } from '../lib/saju';
 import { useSessionStore } from '../lib/sessions/context';
 import { memoForNew, type Session } from '../lib/sessions/store';
 
-export type SeohwaTab = 'saju' | 'chat';
-/** 「서화에게 내 사주 풀어보기」로 들어왔을 때 대신 보내는 첫 질문 */
-export const SEOHWA_STARTER = '내 사주에서 연애 쪽으로 제일 먼저 봐야 할 게 뭐야?';
+/** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
+export const SEOHWA_LINES = {
+  first: '그래, 올 줄 알았어.',
+  again: '또 왔구나.',
+  birth: '신령님께서 자네 생년월일을 물어보시네.',
+  ask: '고민이 많지? 우선 가장 괴로운 것부터 말해봐.',
+} as const;
+/** 상담방의 추천 주제 — 누르면 입력창에 문구만 채운다 (노션 서화 1.3) */
+export const SEOHWA_TOPICS = ['재회운', '새 인연운', '도화·매력', '결혼운 보기', '오늘의 연애운', '내 사주 다시 보기', '궁합 보기'] as const;
+/** 두 사람을 같이 봐 달라는 말인지 (전송한 문장으로 판단) */
+export const asksCompat = (text: string): boolean => /궁합|둘의 사주|두 사람.{0,8}(사주|같이 봐|맞는지)|우리 둘.{0,8}(사주|맞)/.test(text);
 
-const lastEvidence = (s: Session | null): Evidence[] => {
-  const list = (s?.messages ?? []) as { evidence?: Evidence[] }[];
-  return [...list].reverse().find((m) => m.evidence?.length)?.evidence ?? [];
+const ENTERED_KEY = 'yeonae.seohwa.entered';
+const readEntered = () => {
+  try {
+    return localStorage.getItem(ENTERED_KEY) === '1';
+  } catch {
+    return false;
+  }
 };
+const calc = (input: SajuInput | undefined): SajuResult | null => {
+  if (!input) return null;
+  try {
+    return calculateSaju(input);
+  } catch {
+    return null;
+  }
+};
+
+/** 채팅 안의 원국 — 왼쪽부터 시주·일주·월주·연주, 위 천간·아래 지지. 일간에 '나' 배지 (노션 서화 1.2의 04, 2절) */
+export function ChartCard({ result, onOpen }: { result: SajuResult; onOpen: () => void }) {
+  const d = result.detail;
+  const EL: Record<string, string> = { 목: 'wood', 화: 'fire', 토: 'earth', 금: 'metal', 수: 'water' };
+  return (
+    <div className="chart-card" aria-label="내 사주 원국">
+      <div className="chart-grid">
+        {PILLAR_KEYS.map((key) => {
+          const hidden = key === 'hour' && !result.hourKnown;
+          const el = d[`${key}Element` as const];
+          const han = d[`${key}Hanja` as const];
+          return (
+            <div key={key} className="chart-col">
+              <span className="chart-label">{PILLAR_LABEL[key]}</span>
+              {hidden ? (
+                <span className="chart-unknown">시간 모름</span>
+              ) : (
+                <>
+                  <span className={`chart-cell ${EL[el.stem] ?? ''}`}>
+                    {key === 'day' && <em className="chart-me">나</em>}
+                    <b>{han[0]}</b>
+                    <small>{d[key].heavenlyStem}</small>
+                  </span>
+                  <span className={`chart-cell ${EL[el.branch] ?? ''}`}>
+                    <b>{han[1]}</b>
+                    <small>{d[key].earthlyBranch}</small>
+                  </span>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <button className="btn-text" onClick={onOpen}>
+        사주 한눈에 보기
+      </button>
+    </div>
+  );
+}
 
 export default function SeohwaPage({
   hub,
@@ -34,8 +96,6 @@ export default function SeohwaPage({
   onClearBirth,
   session,
   onSession,
-  initialTab,
-  chatAfterBirth = false,
   initialStarter = null,
   go,
   profile,
@@ -46,112 +106,172 @@ export default function SeohwaPage({
   birth: StoredBirth | null;
   onBirth: (input: SajuInput, place: BirthPlace) => void;
   onClearBirth: () => void;
-  /** 지금 열린 서화 대화 (없으면 채팅 탭을 열 때 최근 대화를 잇거나 새로 만든다) */
+  /** 지금 열린 서화 대화 (없으면 최근 대화를 잇거나 새로 만든다) */
   session: Session | null;
   onSession: (s: Session) => void;
-  initialTab: SeohwaTab;
-  /** 상담하려고 들어왔는데 출생 정보가 없는 경우 — 계산을 마치면 채팅 탭을 바로 연다 (10차 리뷰 서화 1) */
-  chatAfterBirth?: boolean;
-  /** 프로필에서 고른 질문 — 채팅을 열 때 기본 첫 질문 대신 보낸다 */
+  /** 프로필·홈에서 고른 질문 — 보내지 않고 입력창에 채워 둔다 */
   initialStarter?: string | null;
   go: (s: Screen) => void;
   profile: { type: string | null; dayPillar: string | null };
 }) {
   const store = useSessionStore();
-  const [tab, setTab] = useState<SeohwaTab>(initialTab);
-  const [wantChat, setWantChat] = useState(chatAfterBirth);
-  // 채팅 탭으로 바로 들어온 경우(세션이 이미 있음)에는 고른 질문을 곧바로 보낸다
-  const [starter, setStarter] = useState<string | null>(initialTab === 'chat' ? initialStarter : null);
-  // 가장 최근 답에 쓰인 근거 — 「사주 한눈에 보기」 탭에서도 보여 준다
-  const [used, setUsed] = useState<Evidence[]>(() => lastEvidence(session));
+  const sessions = store.listSessions(character.id);
+  // 처음 온 사람만 신당 입장 화면을 본다 (본인 정보도 대화도 없을 때). 한 번 입장하면 다시 보이지 않는다
+  const [entered, setEntered] = useState(() => readEntered() || !!birth || sessions.length > 0);
+  const [view, setView] = useState<'chat' | 'saju' | 'birth-edit'>('chat');
+  // 날짜는 비워 두고 시작한다 (예시 날짜가 그대로 제출되지 않게)
+  const [form, setForm] = useState<SajuInput>(() => ({ ...defaultBirth('female'), year: 0, month: 0, day: 0 }));
+  const [formError, setFormError] = useState<string | null>(null);
+  const [compatAsk, setCompatAsk] = useState<'show' | 'dismissed'>('show');
+  const result = calc(birth?.input);
 
-  /** 채팅 탭 열기 — 세션은 여기(이벤트 핸들러)에서만 만든다 */
-  const openChat = (withStarter: boolean) => {
-    if (birth && !session) {
-      const s = store.listSessions(character.id)[0] ?? store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
-      onSession(s);
-    }
-    if (withStarter) setStarter(initialStarter ?? SEOHWA_STARTER);
-    setTab('chat');
-    window.scrollTo(0, 0);
-  };
-  const openSaju = () => {
-    setTab('saju');
-    window.scrollTo(0, 0);
-  };
-  /** 출생 정보 계산 성공 — 상담하러 온 길이면 탭을 다시 누르지 않아도 채팅이 열리고 입력창이 보인다 */
-  const onSaved = (input: SajuInput, place: BirthPlace) => {
-    onBirth(input, place);
-    if (!wantChat) return;
-    setWantChat(false);
-    const s = session ?? store.listSessions(character.id)[0] ?? store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
-    // 프로필에서 고른 질문은 보내지 않고 입력창에 채워 둔다 (고쳐서 보낼 수 있게)
-    if (initialStarter && s.messages.length === 0) store.setDraft(s.id, initialStarter);
+  const ensureSession = (): Session => {
+    const s = session ?? sessions[0] ?? store.createSession({ character: character.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) });
+    if (initialStarter && s.messages.length === 0 && !store.getDraft(s.id)) store.setDraft(s.id, initialStarter);
     if (!session) onSession(s);
-    setTab('chat');
+    return s;
+  };
+  // 출생정보가 있는데 열린 방이 없으면(주소로 바로 들어온 경우 등) 최근 방을 잇거나 새로 만든다
+  useEffect(() => {
+    if (entered && birth && !session) ensureSession();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 조건이 맞는 순간 한 번
+  }, [entered, !!birth, !!session]);
+
+  const enter = () => {
+    try {
+      localStorage.setItem(ENTERED_KEY, '1');
+    } catch {
+      /* 저장이 막힌 환경: 이번에만 다시 보인다 */
+    }
+    setEntered(true);
+    window.scrollTo(0, 0);
+  };
+  const submitBirth = () => {
+    setFormError(null);
+    const input: SajuInput = form;
+    if (!input.year || !input.month || !input.day) {
+      setFormError('생년월일을 입력해 주세요.');
+      return;
+    }
+    try {
+      calculateSaju(input);
+    } catch (e) {
+      setFormError(e instanceof RangeError ? '날짜와 시간을 다시 확인해 주세요.' : e instanceof Error ? e.message : '입력한 값을 다시 확인해 주세요.');
+      return;
+    }
+    onBirth(input, placeOfLongitude(input.longitude));
+    ensureSession();
     window.scrollTo(0, 0);
   };
 
-  return (
-    <div className="seohwa">
-      <div className="seohwa-tabs" role="tablist" aria-label="서화">
-        <button role="tab" aria-selected={tab === 'saju'} className={tab === 'saju' ? 'active' : ''} onClick={openSaju}>
-          사주 한눈에 보기
+  // ── 01 신당 입장
+  if (!entered) {
+    return (
+      <div className="shrine" role="region" aria-label="신당 입장">
+        <div className="shrine-candles" aria-hidden>
+          <i />
+          <i />
+        </div>
+        <p className="shrine-name">월광신당</p>
+        <p className="shrine-note">로그인 없이도 첫 질문을 할 수 있어요</p>
+        <button className="btn-primary" onClick={enter}>
+          입장한다
         </button>
-        <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'active' : ''} onClick={() => openChat(false)}>
-          서화와 채팅
-        </button>
+        <p className="shrine-foot">무당 서화는 AI 캐릭터예요. 경력과 신당은 가상 설정이에요.</p>
       </div>
+    );
+  }
 
-      <div role="tabpanel" hidden={tab !== 'saju'}>
+  // ── 사주 한눈에 보기 / 생년월일 변경 (채팅에서 열고 채팅으로 돌아온다)
+  if (view !== 'chat' && birth) {
+    return (
+      <div className="seohwa">
+        <button className="btn-text seohwa-back" onClick={() => setView('chat')}>
+          ← 서화와 채팅으로
+        </button>
         <SajuPage
+          key={view}
           initial={birth}
-          onSaved={onSaved}
+          initialEditing={view === 'birth-edit'}
+          onSaved={(input, place) => {
+            onBirth(input, place);
+            if (view === 'birth-edit') setView('chat'); // 저장하면 같은 방, 쓰던 글로 돌아온다
+          }}
           onClear={() => {
             onClearBirth();
-            setUsed([]);
+            setView('chat');
           }}
-          onAskSeohwa={() => openChat(true)}
-          usedEvidence={used}
+          onAskSeohwa={() => setView('chat')}
         />
       </div>
+    );
+  }
 
-      <div role="tabpanel" hidden={tab !== 'chat'}>
-        {birth && session ? (
-          <ChatPage
-            key={session.id}
-            hub={hub}
-            age={age}
-            character={character}
-            session={session}
-            onSwitchSession={(s) => {
-              setStarter(null);
-              setUsed(lastEvidence(s));
-              onSession(s);
-            }}
-            go={go}
-            profile={profile}
-            birth={birth.input}
-            onOpenSaju={openSaju}
-            autoSend={starter}
-            onEvidence={setUsed}
-          />
-        ) : (
-          <section className="card seohwa-gate">
-            <strong>출생 정보가 먼저 필요해요</strong>
-            <p>서화는 내 사주를 근거로 얘기해요. 생년월일과 태어난 시간을 입력하면 바로 대화할 수 있어요.</p>
-            <button
-              className="btn-primary"
-              onClick={() => {
-                setWantChat(true);
-                openSaju();
-              }}
-            >
-              출생 정보 입력하고 상담 시작
+  // ── 02 첫인사 → 03 출생정보 (없을 때만)
+  if (!birth) {
+    return (
+      <div className="chat seohwa-intake">
+        <div className="chat-head">
+          <Avatar c={character} size={44} />
+          <div>
+            <strong>무당 서화</strong>
+            <span>{character.tagline}</span>
+          </div>
+        </div>
+        <div className="chat-list">
+          <div className="chat-row">
+            <div className="chat-bubble">{sessions.length > 0 ? SEOHWA_LINES.again : SEOHWA_LINES.first}</div>
+          </div>
+          <div className="chat-row">
+            <div className="chat-bubble">{SEOHWA_LINES.birth}</div>
+          </div>
+          <section className="card intake-card" aria-label="생년월일 입력">
+            <p className="hint">사주를 계산해 풀이하는 데만 써요. 원국 보기는 무료예요.</p>
+            <BirthForm value={form} onChange={setForm} idPrefix="내" />
+            {formError && <p className="error">{formError}</p>}
+            <button className="btn-primary" onClick={submitBirth}>
+              제출하기
             </button>
           </section>
-        )}
+        </div>
       </div>
+    );
+  }
+
+  // ── 고민 질문 → 04 원국과 첫 답변 → 05 궁합 분기
+  if (!session || !result) return null;
+  const oldest = [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0];
+  const firstRoom = !oldest || oldest.id === session.id;
+  return (
+    <div className="seohwa">
+      <ChatPage
+        key={session.id}
+        hub={hub}
+        age={age}
+        character={character}
+        session={session}
+        onSwitchSession={(s) => {
+          setCompatAsk('show');
+          onSession(s);
+        }}
+        go={go}
+        profile={profile}
+        birth={birth.input}
+        onOpenSaju={() => setView('saju')}
+        greetLines={[firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again, SEOHWA_LINES.ask]}
+        beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} />}
+        topicChips={[...SEOHWA_TOPICS]}
+        headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
+        afterLastReply={(lastUser) =>
+          compatAsk === 'show' && asksCompat(lastUser) ? (
+            <div className="chip-row" aria-label="궁합">
+              <button onClick={() => go('compat')}>상대방 정보 입력하기</button>
+              <button onClick={() => setCompatAsk('dismissed')}>생일을 몰라요</button>
+              <button onClick={() => setCompatAsk('dismissed')}>내 이야기 계속하기</button>
+            </div>
+          ) : null
+        }
+      />
     </div>
   );
 }

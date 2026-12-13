@@ -288,7 +288,7 @@ export const CHARACTERS: Character[] = [
     paid: true,
     screen: 'saju',
     persona: 'seohwa', // 사주 화면의 「서화와 채팅」 탭에서 사용
-    extra: [{ label: '궁합 보기', screen: 'compat' }],
+    // 궁합은 별도 메뉴가 아니라 채팅에서 요청한다 (노션 서화 IA). 프로필의 '궁합 보기' 버튼을 뺐다 (2026-12-13)
   },
   {
     id: 'tarot',

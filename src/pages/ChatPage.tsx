@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, type Card, type ChatMemo } from '../lib/ai/chat';
@@ -54,6 +54,11 @@ export default function ChatPage({
   onOpenSaju,
   autoSend = null,
   onEvidence,
+  greetLines,
+  beforeFirstReply,
+  topicChips,
+  headMenu,
+  afterLastReply,
 }: {
   hub: HubCharacter;
   /** 사용자 나이 (프로토타입 임시 입력, 없으면 null) */
@@ -73,7 +78,18 @@ export default function ChatPage({
   autoSend?: string | null;
   /** 서화 전용: 가장 최근 답의 근거가 바뀌면 알려 준다 */
   onEvidence?: (e: Evidence[]) => void;
+  /** 방 맨 위의 고정 인사를 이 문장들로 바꾼다 (서화: 첫인사와 고민 질문. 모델을 부르지 않는다) */
+  greetLines?: string[];
+  /** 캐릭터의 첫 답 바로 위에 넣을 것 (서화: 원국) */
+  beforeFirstReply?: ReactNode;
+  /** 입력창 위에 늘 보이는 추천 주제 — 누르면 입력창에 문구만 채운다 */
+  topicChips?: string[];
+  /** 프로필 줄의 ☰ 메뉴 항목 (서화: 생년월일 변경) */
+  headMenu?: { label: string; onClick: () => void };
+  /** 마지막 답 아래에 붙일 선택지. 사용자가 마지막으로 보낸 문장을 받는다 (서화: 궁합 상대 정보 입력) */
+  afterLastReply?: (lastUserText: string) => ReactNode;
 }) {
+  const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const store = useSessionStore();
   const persona = PERSONAS[character.persona ?? (hub === '언니' ? 'hub-f' : 'hub-m')];
   const gender = genderOfHub(hub);
@@ -274,6 +290,7 @@ export default function ChatPage({
   }, [autoSend]);
 
   const who = nameOf(character, hub);
+  const firstReplyAt = msgs.findIndex((m) => m.role !== 'user');
 
   return (
     <div className={`chat${pendingTarot ? ' tarot-dark' : ''}`}>
@@ -288,6 +305,26 @@ export default function ChatPage({
           <button className="btn-text repick" onClick={onRepick}>
             다시 고르기
           </button>
+        )}
+        {headMenu && (
+          <span className="head-menu">
+            <button className="icon-btn" aria-label="프로필 메뉴" aria-expanded={headMenuOpen} onClick={() => setHeadMenuOpen((o) => !o)}>
+              ☰
+            </button>
+            {headMenuOpen && (
+              <span className="drawer-menu" role="menu">
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setHeadMenuOpen(false);
+                    headMenu.onClick();
+                  }}
+                >
+                  {headMenu.label}
+                </button>
+              </span>
+            )}
+          </span>
         )}
         <button className="icon-btn" onClick={() => setSidebar(true)} aria-label="더보기 · 대화방 목록">
           <span className="more-dots" aria-hidden>
@@ -304,7 +341,7 @@ export default function ChatPage({
       {/* 보관 안내 — 회원·비로그인 같은 문구 (노션 최종기획안의 신규 회원 안내, 2026-12-13 결정). 고정 30일 문구는 쓰지 않는다 */}
       <p className="hint center">대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.</p>
       <div className="chat-list">
-        <Bubble who={who} text={greet} />
+        {greetLines ? greetLines.map((t) => <Bubble key={t} who={who} text={t} />) : <Bubble who={who} text={greet} />}
         {msgs.map((m, i) =>
           m.role === 'user' ? (
             <div key={i} className="chat-row me">
@@ -314,6 +351,7 @@ export default function ChatPage({
             </div>
           ) : (
             <div key={i}>
+              {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
               <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
@@ -341,6 +379,7 @@ export default function ChatPage({
             />
           </>
         )}
+        {afterLastReply && !loading && msgs.length > 0 && msgs[msgs.length - 1].role !== 'user' && afterLastReply([...msgs].reverse().find((m) => m.role === 'user')?.content ?? '')}
         {loading && (isTarot && msgs[msgs.length - 1]?.tarot ? <CrystalBall /> : <TypingBubble who={who} />)}
         {awaiting && (
           <div className="guide-row">
@@ -368,7 +407,16 @@ export default function ChatPage({
           ))}
         </div>
       )}
-      {chips.length === 0 && noUserYet && !pendingTarot && (
+      {topicChips && !loading && (
+        <div className="chip-row scroll" aria-label="추천 주제">
+          {topicChips.map((t) => (
+            <button key={t} onClick={() => setInput(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {chips.length === 0 && !topicChips && noUserYet && !pendingTarot && (
         <div className="guide-row">
           <button className="btn-text" onClick={() => setGuide(true)}>
             이런 고민을 얘기해 보세요

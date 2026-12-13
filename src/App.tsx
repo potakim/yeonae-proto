@@ -131,11 +131,9 @@ function Shell() {
   // 프로필·홈에서 고른 질문 — 대화방이 열리면 첫 메시지로 한 번 보낸다
   const [starter, setStarter] = useState<string | null>(null);
   // 서화: 상담하려고 들어왔는데 출생 정보가 없어 입력 화면으로 보낸 경우
-  const [chatAfterBirth, setChatAfterBirth] = useState(false);
   /** 세션을 열고 대화방으로 */
   const openSession = (c: Character, s: Session, first: string | null = null) => {
     setStarter(first);
-    setChatAfterBirth(false);
     setSheet(null);
     setProfile(null);
     setCurrent(c);
@@ -159,7 +157,6 @@ function Shell() {
       // 서화 (10차 리뷰 서화 1): 출생 정보가 있으면 채팅을 바로 열고(최근 상담을 잇거나 새로),
       // 없으면 입력 화면으로 보내되 계산을 마치면 채팅이 자동으로 열리게 한다
       if (birth) return openSession(c, store.listSessions(c.id)[0] ?? store.createSession({ character: c.id, title: '새 상담', origin: 'new', memo: memoForNew(store.listAnalyses()) }));
-      setChatAfterBirth(true);
     }
     setProfile(null);
     setCurrent(c);
@@ -185,7 +182,6 @@ function Shell() {
         store.setDraft(s.id, text);
         return openSession(c, s);
       }
-      setChatAfterBirth(true);
       setProfile(null);
       setCurrent(c);
       setSession(null);
@@ -295,8 +291,6 @@ function Shell() {
               navMode.current = 'replace'; // 같은 사주 화면 안에서 상담이 생기거나 바뀌는 것은 기록을 쌓지 않는다
               setSession(s);
             }}
-            initialTab={session && session.character === seohwa.id ? 'chat' : 'saju'}
-            chatAfterBirth={chatAfterBirth}
             initialStarter={starter}
             go={go}
             profile={{ type: myType, dayPillar }}

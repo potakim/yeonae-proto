@@ -49,6 +49,7 @@ const calcOrNull = (input: SajuInput | undefined): SajuResult | null => {
 
 export default function SajuPage({
   initial = null,
+  initialEditing = false,
   onSaved,
   onClear,
   onAskSeohwa,
@@ -56,6 +57,8 @@ export default function SajuPage({
 }: {
   /** 이 기기에 저장된 출생 정보 — 있으면 폼을 접고 결과부터 보여 준다 */
   initial?: StoredBirth | null;
+  /** 열자마자 출생 정보 수정 상태로 (서화 ☰ → 생년월일 변경) */
+  initialEditing?: boolean;
   onSaved?: (input: SajuInput, place: BirthPlace) => void;
   /** 저장된 출생 정보 지우기 */
   onClear?: () => void;
@@ -78,7 +81,7 @@ export default function SajuPage({
   const [timeStandard, setTimeStandard] = useState<TimeStandard>(i0?.timeStandard ?? DEFAULT_TIME_STANDARD);
   const [dayBoundary, setDayBoundary] = useState<JasiRule>(i0?.dayBoundary === 'splitJasi' ? 'splitJasi' : DEFAULT_JASI_RULE);
   // 저장된 정보가 있으면 폼은 접어 두고 결과부터
-  const [editing, setEditing] = useState(!initial);
+  const [editing, setEditing] = useState(!initial || initialEditing);
 
   const [result, setResult] = useState<SajuResult | null>(() => calcOrNull(i0));
   const [error, setError] = useState<string | null>(null);

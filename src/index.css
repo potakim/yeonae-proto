@@ -3847,3 +3847,144 @@ input[type='file'] {
   font-size: 13px !important;
   color: var(--muted, #8b8b95);
 }
+
+/* ── 서화: 신당 입장, 채팅 안의 원국, 출생정보 입력 (2026-12-13) */
+.shrine {
+  min-height: calc(100dvh - 120px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  background: radial-gradient(ellipse at 50% 30%, #2a2140 0%, #120e1c 70%);
+  color: #e9e3f5;
+  text-align: center;
+}
+.shrine-candles {
+  display: flex;
+  gap: 56px;
+  margin-bottom: 8px;
+}
+.shrine-candles i {
+  width: 14px;
+  height: 64px;
+  border-radius: 3px;
+  background: linear-gradient(#cfc6b8, #8d8474);
+  position: relative;
+}
+.shrine-candles i::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  width: 2px;
+  height: 8px;
+  background: #3b3346;
+  transform: translateX(-50%);
+}
+.shrine-name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  margin: 0;
+}
+.shrine-note {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.85;
+}
+.shrine .btn-primary {
+  min-width: 180px;
+  margin-top: 8px;
+}
+.shrine-foot {
+  margin: 12px 0 0;
+  font-size: 12px;
+  opacity: 0.6;
+}
+.seohwa-back {
+  margin: 8px 12px 0;
+}
+.intake-card {
+  margin: 4px 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chart-card {
+  margin: 6px 0 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.chart-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+  text-align: center;
+}
+.chart-label {
+  font-size: 11px;
+  color: var(--muted, #8b8b95);
+}
+.chart-cell {
+  position: relative;
+  border-radius: 10px;
+  padding: 6px 0 4px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.chart-cell b {
+  font-size: 20px;
+}
+.chart-cell small {
+  font-size: 10px;
+  opacity: 0.75;
+}
+.chart-cell.wood { background: #e3f4e6; color: #1f6b33; }
+.chart-cell.fire { background: #fde5e3; color: #a3261d; }
+.chart-cell.earth { background: #f6ecd2; color: #7a5a12; }
+.chart-cell.metal { background: #eceef2; color: #4a5160; }
+.chart-cell.water { background: #e1ecfb; color: #1d4e94; }
+.chart-me {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: var(--brand-pink);
+  color: #fff;
+}
+.chart-unknown {
+  font-size: 11px;
+  color: var(--muted, #8b8b95);
+  padding: 22px 0;
+}
+.head-menu {
+  position: relative;
+}
+.chip-row.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chip-row.scroll button {
+  flex-shrink: 0;
+}
