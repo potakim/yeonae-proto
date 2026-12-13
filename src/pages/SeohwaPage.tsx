@@ -22,6 +22,12 @@ import { OBANG, OBANG_LINES, asksObang, kstDate, type ObangResult, type ObangSta
 import { obangConfirm, obangStatus } from '../lib/seohwa/obang-client';
 import { fetchOpening, saveOpening, savedOpening } from '../lib/seohwa/opening-client';
 import CharReadingSheet, { type ChartCell } from '../components/CharReadingSheet';
+import SeohwaGate from '../components/SeohwaGate';
+import CompatSheet from '../components/CompatSheet';
+import BirthDateSheet from '../components/BirthDateSheet';
+import type { CompatCardData } from '../components/CompatCard';
+import { computeCompat } from '../lib/compat/compat';
+import { postApi } from '../lib/ai/client';
 
 /** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
 export const SEOHWA_LINES = {
@@ -150,7 +156,32 @@ export default function SeohwaPage({
   const sessions = store.listSessions(character.id);
   // 처음 온 사람만 신당 입장 화면을 본다 (본인 정보도 대화도 없을 때). 한 번 입장하면 다시 보이지 않는다
   const [entered, setEntered] = useState(() => readEntered() || !!birth || sessions.length > 0);
-  const [view, setView] = useState<'chat' | 'saju' | 'birth-edit'>('chat');
+  const [view, setView] = useState<'chat' | 'saju'>('chat');
+  const [birthEdit, setBirthEdit] = useState(false);
+  // 궁합: 요청 문장을 보낸 뒤 '상대방 정보 입력하기'를 눌러야 입력폼이 열린다. 결과는 같은 방의 말풍선으로 남는다
+  const [compatOpen, setCompatOpen] = useState(false);
+  const [compatBusy, setCompatBusy] = useState(false);
+  const [compatError, setCompatError] = useState<string | null>(null);
+  const [append, setAppend] = useState<{ items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number }>({ items: [], n: 0 });
+  const runCompat = async (partner: SajuInput, label: string) => {
+    if (!birth) return;
+    const name = label || '그 사람';
+    setCompatBusy(true);
+    setCompatError(null);
+    try {
+      const calcResult = computeCompat({ label: '나', saju: calculateSaju(birth.input), mbti: profile.type }, { label: name, saju: calculateSaju(partner), mbti: null });
+      type Reading = { headline: string; summary: string; chemistry: string; communication: string; conflict: string; advice: string; closing: string };
+      const r = await postApi<{ reading: Reading }>('/api/compat', { me: { birth: birth.input, mbti: profile.type, label: '나' }, partner: { birth: partner, mbti: null, label: name } });
+      const data: CompatCardData = { label: name, score: calcResult.score, grade: calcResult.grade, meaning: calcResult.scoreMeaning, ...r.reading };
+      setAppend((v) => ({ items: [{ role: 'assistant', content: `(${name}와의 궁합 풀이) ${data.headline} ${data.summary}`, compat: data }], n: v.n + 1 }));
+      setCompatOpen(false);
+      setCompatAsk('dismissed');
+    } catch (e) {
+      setCompatError(e instanceof RangeError ? '날짜와 시간을 다시 확인해 주세요.' : e instanceof Error ? e.message : '궁합을 불러오지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setCompatBusy(false);
+    }
+  };
   // 날짜는 비워 두고 시작한다 (예시 날짜가 그대로 제출되지 않게)
   const [form, setForm] = useState<SajuInput>(() => ({ ...defaultBirth('female'), year: 0, month: 0, day: 0 }));
   const [formError, setFormError] = useState<string | null>(null);
@@ -260,31 +291,16 @@ export default function SeohwaPage({
   };
 
   // ── 01 신당 입장
-  if (!entered) {
-    return (
-      <div className="shrine" role="region" aria-label="신당 입장">
-        <div className="shrine-candles" aria-hidden>
-          <i />
-          <i />
-        </div>
-        <p className="shrine-name">월광신당</p>
-        <p className="shrine-note">로그인 없이도 첫 질문을 할 수 있어요</p>
-        <button className="btn-primary" onClick={enter}>
-          입장한다
-        </button>
-        <p className="shrine-foot">무당 서화는 AI 캐릭터예요. 경력과 신당은 가상 설정이에요.</p>
-      </div>
-    );
-  }
+  if (!entered) return <SeohwaGate note="로그인 없이도 첫 질문을 할 수 있어요" onEntered={enter} />;
 
   // ── 사주 한눈에 보기 / 생년월일 변경 (채팅에서 열고 채팅으로 돌아온다)
-  if (view !== 'chat' && birth) {
+  if (view === 'saju' && birth) {
     return (
       <div className="seohwa">
         <button className="btn-text seohwa-back" onClick={() => setView('chat')}>
           ← 서화와 채팅으로
         </button>
-        {view === 'saju' && result && <ChartCard result={result} selected={cell} onCell={setCell} />}
+        {result && <ChartCard result={result} selected={cell} onCell={setCell} />}
         {cell && (
           <CharReadingSheet
             cell={cell}
@@ -297,13 +313,10 @@ export default function SeohwaPage({
           />
         )}
         <SajuPage
-          key={view}
           initial={birth}
-          initialEditing={view === 'birth-edit'}
           onSaved={(input, place) => {
             onBirth(input, place);
             setCell(null); // 원국이 바뀌면 이전에 누른 글자를 다시 쓰지 않는다
-            if (view === 'birth-edit') setView('chat'); // 저장하면 같은 방, 쓰던 글로 돌아온다
           }}
           onClear={() => {
             onClearBirth();
@@ -392,6 +405,30 @@ export default function SeohwaPage({
   const firstRoom = !oldest || oldest.id === session.id;
   return (
     <div className="seohwa">
+      {birthEdit && (
+        <BirthDateSheet
+          value={birth.input}
+          onClose={() => setBirthEdit(false)}
+          onSave={(next) => {
+            onBirth(next, birth.place);
+            setCell(null); // 원국이 바뀌면 이전에 누른 글자를 다시 쓰지 않는다
+            setBirthEdit(false); // 같은 방, 쓰던 글 그대로
+          }}
+        />
+      )}
+      {compatOpen && (
+        <CompatSheet
+          myGender={birth.input.gender}
+          busy={compatBusy}
+          error={compatError}
+          onSubmit={(partner, label) => void runCompat(partner, label)}
+          onUnknown={() => {
+            setCompatOpen(false);
+            setCompatAsk('dismissed'); // 궁합을 계산하지 않고 본인 상담을 이어 간다
+          }}
+          onClose={() => setCompatOpen(false)}
+        />
+      )}
       {cell && (
         <CharReadingSheet
           cell={cell}
@@ -435,7 +472,8 @@ export default function SeohwaPage({
         beforeFirstReply={<ChartCard result={result} onOpen={() => setView('saju')} selected={cell} onCell={setCell} />}
         injectDraft={inject}
         topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
-        headMenu={{ label: '생년월일 변경', onClick: () => setView('birth-edit') }}
+        headMenu={{ label: '생년월일 변경', onClick: () => setBirthEdit(true) }}
+        appendMsgs={append}
         fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : isBareMarriageAsk(text) ? MARRIAGE_INTRO : null)}
         afterLastReply={(lastUser) =>
           asksObang(lastUser) && obangAskDone !== live.messages.length ? (
@@ -469,7 +507,7 @@ export default function SeohwaPage({
             </div>
           ) : compatAsk === 'show' && asksCompat(lastUser) ? (
             <div className="chip-row" aria-label="궁합">
-              <button onClick={() => go('compat')}>상대방 정보 입력하기</button>
+              <button onClick={() => (setCompatError(null), setCompatOpen(true))}>상대방 정보 입력하기</button>
               <button onClick={() => setCompatAsk('dismissed')}>생일을 몰라요</button>
               <button onClick={() => setCompatAsk('dismissed')}>내 이야기 계속하기</button>
             </div>

@@ -21,10 +21,29 @@ export function readingOf(c: ChartCell): { entry: Entry; position: string; text:
   const text = entry?.positions[position];
   return entry && text ? { entry, position, text } : null;
 }
-/** '서화에게 더 물어보기'로 입력창에 채울 질문 초안 */
+/**
+ * 자리별 추천 질문 — 노션 서화 3절 「여덟 칸별 노출 예시」의 문장 그대로다.
+ * 노션에는 예시 화면의 여덟 칸에 하나씩만 있어서, 같은 자리에는 같은 질문을 쓴다 (연주는 어린 시절, 월주는 일과 사람들 앞, 일주는 연애, 시주는 오래 만난 뒤의 생활).
+ */
+export const CELL_QUESTIONS: Record<string, string> = {
+  일간: '좋아하는 사람이랑 가까워지려면 어떤 데이트가 좋을까?',
+  시간: '앞으로 연인과 어떤 생활을 바라는지 어떻게 알아볼까?',
+  월간: '일할 때의 내 모습이 연애에도 드러날까?',
+  연간: '어릴 때 배운 태도가 지금의 연애에 어떻게 이어질까?',
+  시지: '오래 만나는 사이에도 지키고 싶은 내 생활은 뭘까?',
+  일지: '상대에게 좋은 마음을 어떻게 표현하면 자연스러울까?',
+  월지: '사람들 앞에서의 내 모습이 썸을 탈 때도 나올까?',
+  연지: '어릴 때 익숙했던 관계 방식이 연애에도 영향을 줄까?',
+};
+/** 선택한 글자와 자리 표시 — 질문 앞에 붙여 보낸다. 예: [일지 午 · 오화] */
+export const cellTagOf = (c: ChartCell): string => {
+  const r = readingOf(c);
+  return r ? `[${r.position} ${c.hanja} · ${r.entry.name}]` : '';
+};
+/** '서화에게 더 물어보기'로 입력창에 채울 질문 초안: 선택한 글자·자리와 추천 질문 */
 export const askDraftOf = (c: ChartCell): string => {
   const r = readingOf(c);
-  return r ? `내 ${r.position}에 있는 ${r.entry.name}(${c.hanja}) 얘기를 더 듣고 싶어. 내 연애에서는 어떻게 나타나?` : '';
+  return r ? `${cellTagOf(c)} ${CELL_QUESTIONS[r.position]}` : '';
 };
 
 /**
@@ -50,6 +69,8 @@ export default function CharReadingSheet({ cell, onAsk, onClose }: { cell: Chart
             <p>{r.entry.common}</p>
             <h4>네 사주에서는</h4>
             <p>{r.text}</p>
+            <h4>추천 질문</h4>
+            <p>{CELL_QUESTIONS[r.position]}</p>
             <button className="btn-secondary" onClick={() => onAsk(askDraftOf(cell))}>
               서화에게 더 물어보기
             </button>

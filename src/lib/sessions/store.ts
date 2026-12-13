@@ -23,6 +23,8 @@ export interface StoredMsg {
   noReply?: boolean;
   /** 화면이 넣은 고정 대사 (모델의 답이 아님) */
   fixed?: boolean;
+  /** 서화: 채팅 안에서 본 궁합 결과 (components/CompatCard 의 CompatCardData) */
+  compat?: unknown;
   tarot?: { index: number; name: string; reversed: boolean };
 }
 

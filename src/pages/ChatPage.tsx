@@ -3,6 +3,7 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
+import CompatCard, { type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type Session } from '../lib/sessions/store';
@@ -27,6 +28,8 @@ interface Msg {
   tarot?: TarotDraw;
   /** 화면이 넣은 고정 대사 (모델의 답이 아님). 예: 서화의 오방기 의사 확인 */
   fixed?: boolean;
+  /** 서화: 채팅 안에서 본 궁합 결과 */
+  compat?: CompatCardData;
   /** 타로: 질문이 아니거나 범위 밖이라 카드를 쓰지 않은 회차 */
   voided?: boolean;
   /** 답을 받지 않기로 한 사용자 메시지 ("답장하지 마") */
@@ -66,6 +69,7 @@ export default function ChatPage({
   afterLastReply,
   injectDraft,
   fixedReply,
+  appendMsgs,
 }: {
   hub: HubCharacter;
   /** 사용자 나이 (프로토타입 임시 입력, 없으면 null) */
@@ -101,6 +105,8 @@ export default function ChatPage({
   injectDraft?: { text: string; n: number };
   /** 보낸 문장에 모델 대신 고정 대사로 답할 때 그 대사를 돌려준다 (서화: 오방기를 뽑겠다는 말). 아니면 null */
   fixedReply?: (text: string) => string | null;
+  /** 밖에서 만든 말풍선을 대화에 붙인다 (서화: 궁합 결과). n 이 바뀔 때마다 한 번 */
+  appendMsgs?: { items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number };
 }) {
   const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const store = useSessionStore();
@@ -329,6 +335,13 @@ export default function ChatPage({
   }, [autoSend]);
 
   useEffect(() => {
+    if (!appendMsgs?.items.length) return;
+    const all: Msg[] = [...msgs, ...appendMsgs.items.map((m) => ({ ...m, fixed: true }))];
+    setMsgs(all);
+    persist(all, '', msgs.filter((m) => m.role === 'user').length);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- n 이 바뀐 순간에만
+  }, [appendMsgs?.n]);
+  useEffect(() => {
     if (injectDraft?.text) setInput(injectDraft.text);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- n 이 바뀐 순간에만
   }, [injectDraft?.n]);
@@ -397,7 +410,7 @@ export default function ChatPage({
           ) : (
             <div key={i}>
               {beforeFirstReply && i === firstReplyAt && beforeFirstReply}
-              <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />
+              {m.compat ? <CompatCard data={m.compat} /> : <Bubble who={who} text={m.content} safety={m.safety} staged={stagedAt === i} onStep={onStaged} />}
               {m.evidence && m.evidence.length > 0 && <EvidenceCards items={m.evidence} onOpenSaju={onOpenSaju} />}
               {m.card && m.card !== 'none' && (
                 <div className="intro-card">

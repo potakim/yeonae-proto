@@ -27,7 +27,8 @@ type Entry = { ko: string; name: string; common: string; positions: Record<strin
  * 같은 글자라도 자리가 다르면 다른 문구다. 문구를 찾지 못하면 넘기지 않는다.
  */
 export function selectedCellOf(userText: string): { hanja: string; position: string; name: string; common: string; reading: string } | null {
-  const m = userText.match(/(연간|월간|일간|시간|연지|월지|일지|시지)에 있는 [^()]{1,6}\((.)\)/);
+  // 화면이 질문 앞에 붙이는 표시: [일지 午 · 오화]
+  const m = userText.match(/\[(연간|월간|일간|시간|연지|월지|일지|시지) (.) · [^\]]{1,6}\]/);
   if (!m) return null;
   const table = (m[1].endsWith('간') ? readings.stems : readings.branches) as Record<string, Entry>;
   const e = table[m[2]];

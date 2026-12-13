@@ -5,7 +5,7 @@ import system from '../../../server/knowledge/seohwa/system_prompt.json';
 import { OBANG_LINES } from '../seohwa/obang';
 import type { CallModel } from '../../../server/llm';
 import { MARRIAGE_INTRO, SEOHWA_FIRST_TOPICS, isBareMarriageAsk } from '../../pages/SeohwaPage';
-import { askDraftOf } from '../../components/CharReadingSheet';
+import { CELL_QUESTIONS, askDraftOf } from '../../components/CharReadingSheet';
 
 const birth = { year: 1990, month: 5, day: 20, hour: 14, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female', longitude: 127, timeStandard: 'kst', dayBoundary: 'midnight' };
 
@@ -70,6 +70,10 @@ describe('서화 답변 프롬프트 (노션 서화 6.1·6.2)', () => {
 
   it('글자 풀이에서 보낸 질문이면 그 글자·자리의 풀이 원문만 함께 넘긴다', async () => {
     const draft = askDraftOf({ pillar: 'day', row: 'branch', hanja: '午' });
+    // 선택한 글자·자리 표시와 노션 3절의 추천 질문
+    expect(draft).toBe('[일지 午 · 오화] 상대에게 좋은 마음을 어떻게 표현하면 자연스러울까?');
+    expect(Object.keys(CELL_QUESTIONS).sort()).toEqual(['시간', '시지', '연간', '연지', '월간', '월지', '일간', '일지']);
+    expect(CELL_QUESTIONS['일간']).toBe('좋아하는 사람이랑 가까워지려면 어떤 데이트가 좋을까?');
     const cell = selectedCellOf(draft)!;
     expect(cell).toMatchObject({ hanja: '午', position: '일지', name: '오화' });
     expect(cell.reading.length).toBeGreaterThan(10);
