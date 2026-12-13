@@ -28,6 +28,8 @@ import BirthDateSheet from '../components/BirthDateSheet';
 import type { CompatCardData } from '../components/CompatCard';
 import { computeCompat } from '../lib/compat/compat';
 import { postApi } from '../lib/ai/client';
+import { readingKindOf } from '../lib/seohwa/reading';
+import { seohwaReading } from '../lib/seohwa/reading-client';
 
 /** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
 export const SEOHWA_LINES = {
@@ -474,6 +476,10 @@ export default function SeohwaPage({
         topicChips={offering ? undefined : noUserYet ? [...SEOHWA_FIRST_TOPICS] : [...SEOHWA_TOPICS]}
         headMenu={{ label: '생년월일 변경', onClick: () => setBirthEdit(true) }}
         appendMsgs={append}
+        asyncReply={(text) => {
+          const kind = readingKindOf(text);
+          return kind ? seohwaReading(store, kind, birth.input, text) : null;
+        }}
         fixedReply={(text) => (asksObang(text) ? (obang?.today ? OBANG_LINES.already : OBANG_LINES.askToday) : isBareMarriageAsk(text) ? MARRIAGE_INTRO : null)}
         afterLastReply={(lastUser) =>
           asksObang(lastUser) && obangAskDone !== live.messages.length ? (

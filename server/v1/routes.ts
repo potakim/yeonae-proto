@@ -13,7 +13,8 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actorSettings, actors, characterPrefs, messages, obangDraws, requests, rooms } from '../db/schema.js';
+import { actorSettings, actors, characterPrefs, messages, obangDraws, requests, rooms, seohwaReadings } from '../db/schema.js';
+import { READING_ASK, READING_KINDS, readingKindOf, type ReadingKind } from '../../src/lib/seohwa/reading.js';
 import { createHash, randomInt } from 'node:crypto';
 import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/obang.js';
 import { isBranch, seohwaOpening } from '../seohwa/opening.js';
@@ -509,6 +510,48 @@ export function createV1(options: V1Options) {
     const result = inserted[0] ? { color, slot, date: inserted[0].kstDate } : await todayDraw(actorId);
     if (!result) return c.json({ error: '결과를 저장하지 못했어요. 다시 시도해 주세요.' }, 500);
     return c.json({ result, existing: inserted.length === 0 });
+  });
+
+  // ── 서화 오늘의 연애운·연애 성향 기본 분석 (노션 서화 1.5·4절): 같은 조건의 결과가 있으면 다시 보여 주고, 없을 때만 새로 만든다.
+  // 상담 턴과 따로 센다. 결과를 저장하지 못했거나 안전 안내로 답한 경우에는 횟수를 쓰지 않는다
+  v1.post('/seohwa/reading', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 4000);
+    if (body instanceof Response) return body;
+    const kind = READING_KINDS.find((k) => k === body.kind) as ReadingKind | undefined;
+    if (!kind) return fail(c, 400, '풀이 종류를 확인해 주세요.');
+    const period = kind === 'daily' ? kstDate(now()) : 'first';
+    const key = `seohwa_readings|${actorId}|${kind}|${period}`;
+    type Saved = { reply: string; evidence?: unknown[] };
+    const find = async () => {
+      const [row] = await db.select().from(seohwaReadings).where(and(eq(seohwaReadings.actorId, actorId), eq(seohwaReadings.kind, kind), eq(seohwaReadings.period, period)));
+      return row ? openJson<Saved>(keyring, row.contentEnc, key) : null;
+    };
+    const had = await find();
+    if (had) return c.json({ kind, ...had, reused: true });
+
+    // 사용자가 고쳐 보낸 문장이 같은 풀이를 뜻하면 그 문장으로, 아니면 기본 문장으로 요청한다
+    const text = typeof body.text === 'string' && body.text.length <= MAX_CHARS && readingKindOf(body.text) === kind ? body.text : READING_ASK[kind];
+    const headers = new Headers({ 'content-type': 'application/json' });
+    for (const name of ['x-access-code', 'x-forwarded-for', 'x-real-ip']) {
+      const value = c.req.header(name);
+      if (value) headers.set(name, value);
+    }
+    const response = await handleChat(new Request('http://internal/api/chat', { method: 'POST', headers, body: JSON.stringify({ character: 'seohwa', birth: body.birth, messages: [{ role: 'user', content: text }] }) }), { ...options.deps, env, now });
+    if (!response.ok) return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    const out = (await response.json()) as { reply?: string; safety?: unknown; evidence?: unknown[] };
+    const reply = typeof out.reply === 'string' ? out.reply.trim() : '';
+    if (!reply) return c.json({ error: '풀이를 받지 못했어요. 다시 시도해 주세요.' }, 502);
+    const result: Saved = { reply, ...(Array.isArray(out.evidence) && out.evidence.length ? { evidence: out.evidence } : {}) };
+    if (out.safety) return c.json({ kind, ...result, reused: false }); // 안전 안내는 결과로 저장하지 않는다
+    const inserted = await db
+      .insert(seohwaReadings)
+      .values({ actorId, kind, period, contentEnc: sealJson(keyring, result, key), createdAt: now() })
+      .onConflictDoNothing()
+      .returning({ kind: seohwaReadings.kind });
+    // 거의 동시에 두 번 요청했으면 먼저 저장된 결과가 그날의 결과다
+    if (!inserted.length) return c.json({ kind, ...((await find()) ?? result), reused: true });
+    return c.json({ kind, ...result, reused: false });
   });
 
   v1.get('/requests/:id', async (c) => {

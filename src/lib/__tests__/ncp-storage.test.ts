@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 11개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 12개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -460,6 +460,59 @@ describe('/v1 서화 오방기 (노션 서화 1.2.1)', () => {
     await s.call('POST', '/v1/seohwa/obang', t, { slot: 1 });
     await s.call('DELETE', '/v1/me', t);
     expect((await s.raw.rows('select count(*)::int as n from obang_draws'))[0].n).toBe(0);
+  });
+});
+
+describe('/v1 서화 오늘의 연애운·연애 성향 (노션 서화 1.5·4절)', () => {
+  let s: Awaited<ReturnType<typeof setup>>;
+  const birth = { year: 1990, month: 5, day: 20, hour: 9, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female' };
+  const seen: string[] = [];
+  beforeEach(async () => {
+    seen.length = 0;
+    let n = 0;
+    s = await setup(async (args) => {
+      n += 1;
+      seen.push(String(args.system));
+      return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '모름', concern: '', partner: '', facts: [] }, reply: `풀이 ${n}`, card: 'none', evidence: ['dayMaster'] }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+    });
+  });
+
+  it('오늘의 연애운은 하루 한 번 만들고, 같은 날 다시 요청하면 모델을 부르지 않고 같은 결과를 준다', async () => {
+    const t = await s.actor();
+    const first = await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth, text: '오늘의 연애운 봐줘' });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ kind: 'daily', reply: '풀이 1', reused: false });
+    expect(first.body!.evidence[0].key).toBe('dayMaster');
+    expect(seen[0]).toContain('"stage":"daily"');
+    expect(seen[0]).toContain('"daily_context":{"date":"2026-12-11","day_flow":');
+    const again = await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth });
+    expect(again.body).toMatchObject({ reply: '풀이 1', reused: true });
+    expect(seen.length).toBe(1);
+    s.clock.t = new Date('2026-12-11T15:00:00.000Z'); // 한국 12-12 00:00
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth })).body).toMatchObject({ reply: '풀이 2', reused: false });
+  });
+
+  it('연애 성향은 최초 한 번이고 날짜가 바뀌어도 같은 결과다. 오늘의 연애운과 따로 센다', async () => {
+    const t = await s.actor();
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'profile', birth })).body).toMatchObject({ reply: '풀이 1', reused: false });
+    expect(seen[0]).toContain('"stage":"profile"');
+    expect(seen[0]).not.toContain('"daily_context":');
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth })).body).toMatchObject({ reply: '풀이 2', reused: false });
+    s.clock.t = new Date('2026-12-20T03:00:00.000Z');
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'profile', birth })).body).toMatchObject({ reply: '풀이 1', reused: true });
+  });
+
+  it('본문은 암호화해 저장하고, 출생 정보가 없으면 만들지 않으며, 내 데이터를 지우면 함께 지워진다', async () => {
+    const t = await s.actor();
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily' })).status).toBe(400);
+    expect((await s.call('POST', '/v1/seohwa/reading', t, { kind: 'weekly', birth })).status).toBe(400);
+    expect((await s.raw.rows('select count(*)::int as n from seohwa_readings'))[0].n).toBe(0);
+    await s.call('POST', '/v1/seohwa/reading', t, { kind: 'daily', birth });
+    const rows = await s.raw.rows("select encode(content_enc, 'escape') as c from seohwa_readings");
+    expect(rows.length).toBe(1);
+    expect(String(rows[0].c)).not.toContain('풀이');
+    await s.call('DELETE', '/v1/me', t);
+    expect((await s.raw.rows('select count(*)::int as n from seohwa_readings'))[0].n).toBe(0);
   });
 });
 

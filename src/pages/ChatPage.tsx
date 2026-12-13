@@ -69,6 +69,7 @@ export default function ChatPage({
   afterLastReply,
   injectDraft,
   fixedReply,
+  asyncReply,
   appendMsgs,
 }: {
   hub: HubCharacter;
@@ -105,6 +106,8 @@ export default function ChatPage({
   injectDraft?: { text: string; n: number };
   /** 보낸 문장에 모델 대신 고정 대사로 답할 때 그 대사를 돌려준다 (서화: 오방기를 뽑겠다는 말). 아니면 null */
   fixedReply?: (text: string) => string | null;
+  /** 보낸 말이 상담 답변이 아니라 따로 세는 결과(서화: 오늘의 연애운·연애 성향)면 그 결과를 돌려준다. 해당 없으면 null */
+  asyncReply?: (text: string) => Promise<{ reply: string; evidence?: Evidence[] }> | null;
   /** 밖에서 만든 말풍선을 대화에 붙인다 (서화: 궁합 결과). n 이 바뀔 때마다 한 번 */
   appendMsgs?: { items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number };
 }) {
@@ -275,6 +278,15 @@ export default function ChatPage({
     setLoading(true);
     setError(null);
     try {
+      const special = asyncReply?.(next[next.length - 1].content) ?? null;
+      if (special) {
+        const s = await special;
+        const all: Msg[] = [...next, { role: 'assistant', content: s.reply, ...(s.evidence?.length ? { evidence: s.evidence } : {}) }];
+        if (s.evidence?.length) onEvidence?.(s.evidence);
+        setMsgs(all);
+        persist(all, typed, userTurnsBefore);
+        return;
+      }
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
       type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']> };
       // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다

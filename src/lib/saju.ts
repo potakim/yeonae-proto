@@ -455,6 +455,8 @@ export function toLlmPayload(r: SajuResult, referenceDate: Ymd = todayKst()) {
       inNatal: natalBranches.filter((b) => d.voidBranches.includes(b.char)).map((b) => POSITION_LABEL[b.pos]),
     },
     luckPillars: luck,
+    /** 기준일의 일진 — '오늘의 연애운'에만 쓴다 (평소 상담 프롬프트에는 넣지 않는다) */
+    today: flow('daily', ref.day.heavenlyStem, ref.day.earthlyBranch),
     now: {
       luck: cl ? flow('luck', cl.stem, cl.branch) : null,
       annual: flow('annual', ref.year.heavenlyStem, ref.year.earthlyBranch),

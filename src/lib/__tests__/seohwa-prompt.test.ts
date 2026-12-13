@@ -16,6 +16,18 @@ describe('서화 답변 프롬프트 (노션 서화 6.1·6.2)', () => {
     expect(stageOf([{ role: 'user', content: 'a' }, { role: 'assistant', content: '자네는…' }], '그럼 어떻게 해?')).toBe('follow_up');
     expect(stageOf([], '저는 몇 년에 결혼할까요?')).toBe('marriage');
   });
+  it('오늘의 연애운·연애 성향은 따로 세는 결과다: 보낸 문장으로 판단하고, 기간 연애운·궁합과 섞지 않는다', async () => {
+    const { readingKindOf } = await import('../seohwa/reading');
+    expect(readingKindOf('오늘의 연애운 봐줘')).toBe('daily');
+    expect(readingKindOf('오늘 연애운 어때요?')).toBe('daily');
+    expect(readingKindOf('내 연애 성향 봐줘')).toBe('profile');
+    expect(readingKindOf('올해 연애운이 궁금해')).toBeNull(); // 기간 상담은 상담 턴
+    expect(readingKindOf('오늘의 연애운 말고 그 사람이랑 궁합 봐줘')).toBeNull();
+    expect(stageOf([], '오늘의 연애운 봐줘')).toBe('daily');
+    expect(stageOf([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }], '내 연애 성향 봐줘')).toBe('profile');
+    expect(stageOf([], '오늘 결혼운 봐줘')).toBe('marriage');
+  });
+
   it('주제: 재회·도화·새 인연', () => {
     expect(topicOf('헤어진 사람과 다시 만날 수 있을까요?')).toBe('reunion');
     expect(topicOf('도화·매력')).toBe('dohwa');

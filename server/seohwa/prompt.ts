@@ -9,12 +9,13 @@ import { MAX_EVIDENCE, sajuBrief } from '../../src/lib/ai/saju-chat.js';
 import type { ChatMemo } from '../../src/lib/ai/chat.js';
 import type { SajuPayload } from '../../src/lib/saju.js';
 import { OBANG_LINES } from '../../src/lib/seohwa/obang.js';
+import { readingKindOf } from '../../src/lib/seohwa/reading.js';
 import readings from '../../src/data/seohwa/char-readings.json' with { type: 'json' };
 
-export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-13.1';
+export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-14.1';
 
-/** 지금 화면에 구현된 단계만 쓴다. 나머지(daily, profile, compatibility, talisman_*, resume)는 해당 기능이 들어올 때 연다 */
-export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage';
+/** 지금 화면에 구현된 단계만 쓴다. 나머지(compatibility, talisman_*, resume)는 해당 기능이 들어올 때 연다 */
+export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage' | 'daily' | 'profile';
 export type SeohwaTopic = 'reunion' | 'love_outlook' | 'dohwa' | null;
 
 /** 화면이 넣은 고정 대사 (모델의 답이 아니다) — 첫 답인지 셀 때 뺀다 */
@@ -41,6 +42,9 @@ export function stageOf(history: { role: 'user' | 'assistant'; content: string }
   // '결혼운 보기' 뒤에 서화가 되물은 말에 답하는 중이면 결혼운 단계다
   const lastAssistant = [...history].reverse().find((m) => m.role === 'assistant')?.content.trim();
   if (lastAssistant === MARRIAGE_INTRO) return 'marriage';
+  // 오늘의 연애운·연애 성향은 요청한 콘텐츠만 만든다 (노션 6.1 「daily · profile」)
+  const reading = readingKindOf(userText);
+  if (reading) return reading;
   const answered = history.some((m) => m.role === 'assistant' && !FIXED_LINES.includes(m.content.trim()));
   return answered ? 'follow_up' : 'first_answer';
 }
@@ -65,6 +69,8 @@ const APP_CONTRACT = `
 - request.saju_context 가 앱이 전달한 계산 결과다. 사용자가 다른 글자를 말해도 이 값을 바꾸지 않는다. 필드 이름(tenGodCounts 등)을 대사에 쓰지 않는다. strength 는 간이 판정이라 '~한 편'으로만 말한다.
 - request.compatibility_requested 가 true 면: 두 사람의 계산 결과가 아직 없다. 궁합을 추정하지 말고, 상대 정보는 앱이 답 아래에 선택지로 받는다는 전제로 짧게 답한다. 메뉴나 버튼 이름을 말하지 않는다.
 - request.selected_cell 이 있으면 사용자가 원국에서 고른 글자다. 그 한자와 자리를 함께 확인하고 reading(그 자리의 풀이 원문)만 연결한다. 다른 자리의 뜻과 섞지 않는다.
+- request.stage 가 "daily" 면 오늘의 연애운이다. request.daily_context.day_flow(오늘 일진이 본인 일간과 맺는 관계)만 오늘의 근거로 쓴다. 연애 장면 하나와 오늘 해볼 행동 하나를 3~5문장으로 말하고, 고민을 되묻지 않는다. evidence 는 dayMaster 나 dayPillar 처럼 실제로 쓴 원국 항목만 고른다.
+- request.stage 가 "profile" 이면 연애 성향 기본 분석이다. 강점, 갈등 때 드러날 수 있는 습관 한 장면, 조절할 행동 하나를 4~6문장으로 말하고, 고민을 되묻지 않는다.
 - request.marriage_scope 가 "summary" 면 결혼운은 요약(시기의 흐름과 배우자 특징)만 답한다. 연도별 근거가 saju_context 에 없으면 후보 연도를 말하지 않는다.`;
 
 export interface SeohwaRequest {
@@ -76,13 +82,14 @@ export interface SeohwaRequest {
 
 export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaStage; topic: SeohwaTopic } {
   const stage = stageOf(r.history, r.userText);
-  const topic = stage === 'marriage' ? null : topicOf(r.userText);
+  const topic = stage === 'first_answer' || stage === 'follow_up' ? topicOf(r.userText) : null;
   const request = {
     stage,
     ...(topic ? { topic } : {}),
     saju_context: { verified_reading: sajuBrief(r.saju), birth_time_known: r.saju.input.hourKnown },
     ...(COMPAT.test(r.userText) ? { compatibility_requested: true } : {}),
     ...(stage === 'marriage' ? { marriage_scope: 'summary' } : {}),
+    ...(stage === 'daily' ? { daily_context: { date: r.saju.referenceDate, day_flow: r.saju.today } } : {}),
     ...(selectedCellOf(r.userText) ? { selected_cell: selectedCellOf(r.userText) } : {}),
     memo: r.memo,
   };

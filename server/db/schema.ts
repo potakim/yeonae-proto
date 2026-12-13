@@ -126,6 +126,19 @@ export const obangDraws = pgTable(
   (t) => [primaryKey({ columns: [t.actorId, t.kstDate] })],
 );
 
+/** 서화의 결과형 풀이: 오늘의 연애운(날짜당 한 건), 연애 성향 기본 분석(한 건) */
+export const seohwaReadings = pgTable(
+  'seohwa_readings',
+  {
+    actorId: uuid('actor_id').notNull(),
+    kind: text('kind').notNull(),
+    period: text('period').notNull(),
+    contentEnc: bytea('content_enc').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.kind, t.period] })],
+);
+
 /** 이용자 설정: 상담 기억 시트 노출 여부와 상담 기억 켜짐/꺼짐 */
 export const actorSettings = pgTable('actor_settings', {
   actorId: uuid('actor_id').primaryKey(),
