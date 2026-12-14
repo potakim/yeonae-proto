@@ -34,6 +34,11 @@ export const useAccount = (): Account =>
     () => account,
     () => EMPTY,
   );
+/** 앱이 열릴 때 한 번 묶는다. 어느 화면으로 바로 들어와도 로그인 상태를 먼저 맞춘 뒤 로그인 여부를 판단한다 */
+let ready: Promise<unknown> | null = null;
+export function bindAccount(store: SessionStore): void {
+  ready = syncAccount(store);
+}
 export async function syncAccount(store: SessionStore): Promise<Account> {
   try {
     const r = await featureOf(store)?.<Account>('GET', '/v1/account');
@@ -74,9 +79,10 @@ export const useLoginAsk = (): LoginAsk | null =>
     () => null,
   );
 /** 이미 로그인했으면 시트를 건너뛴다. 취소·실패해도 호출한 쪽의 입력·초안·화면 위치는 그대로다 */
-export function requestLogin(message: string, action?: string): Promise<boolean> {
+export async function requestLogin(message: string, action?: string): Promise<boolean> {
+  await ready?.catch(() => {});
   // 로그인 수단이 없는 곳(서버 없는 미리보기 등)에서는 막지 않는다. 시험 서버·실서비스에서는 로그인 수단이 있다
-  if (account.member || !account.devLogin) return Promise.resolve(true);
+  if (account.member || !account.devLogin) return true;
   ask?.resolve(false);
   return new Promise((resolve) => setAsk({ message, action, resolve }));
 }

@@ -20,7 +20,7 @@ import { SessionProvider, useSessionStore } from './lib/sessions/context';
 import { memoForNew, type Session, type SessionStore } from './lib/sessions/store';
 import { latestMemoryFact, syncMemories } from './lib/memory-client';
 import { syncSettings } from './lib/settings-client';
-import { syncAccount } from './lib/auth-client';
+import { bindAccount, syncAccount } from './lib/auth-client';
 import LoginSheet from './components/LoginSheet';
 import SessionSheet from './components/SessionSheet';
 import AnalysesSheet from './components/AnalysesSheet';
@@ -134,6 +134,11 @@ function Shell() {
   }, [profile]);
   // 프로필·홈에서 고른 질문 — 대화방이 열리면 첫 메시지로 한 번 보낸다
   const [starter, setStarter] = useState<string | null>(null);
+  // 로그인 상태: 어느 화면으로 바로 들어와도 처음에 한 번 맞춘다
+  useEffect(() => {
+    bindAccount(store);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 처음 한 번
+  }, []);
   // 상담 기억: 홈으로 돌아올 때마다 설정과 최신 요약을 맞춘다 (새 상담을 시작할 때 직전 상담의 요약을 참고하려면 필요하다)
   useEffect(() => {
     if (screen === 'home') void syncSettings(store).then(() => (syncMemories(store), syncAccount(store)));
