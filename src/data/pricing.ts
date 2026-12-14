@@ -26,8 +26,10 @@ export const LOGIN_LINES = {
   talisman: '부적을 발급하려면 로그인이 필요해요. 첫 부적은 무료예요.',
   /** 노션 아르카 1.1 「로그인(07-3)」 */
   tarot: '질문을 보내려면 토스 로그인이 필요해요',
+  /** 노션 서화 4절: 첫 답변 이후 두 번째 상담 전송 */
+  seohwaChat: '로그인하면 서화와 계속 이야기할 수 있어요. 남은 4번의 상담은 무료예요.',
 } as const;
-export const LOGIN_ACTIONS = { reading: '토스로 로그인하기', compat: '무료로 궁합 보기' } as const;
+export const LOGIN_ACTIONS = { reading: '토스로 로그인하기', compat: '무료로 궁합 보기', seohwaChat: '무료 상담 이어가기' } as const;
 
 /**
  * 일반 상담 턴 (노션 일반 연애상담 BM 2.1): 비로그인 공용 5턴·상담사 변경 1회, 회원 상담사별 전용 4턴 + 최초 공용 3턴,

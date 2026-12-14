@@ -5,7 +5,7 @@ import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, ty
 import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
 import { requestLogin, setAccount, useAccount, type Account } from '../lib/auth-client';
-import { LOGIN_LINES, TURNS_LOGIN_LINE } from '../data/pricing';
+import { LOGIN_ACTIONS, LOGIN_LINES, TURNS_LOGIN_LINE } from '../data/pricing';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
 import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, noteFromDraft, practiceHeader, type NoteFields } from '../data/practice';
@@ -558,7 +558,8 @@ export default function ChatPage({
         setInput(next[next.length - 1].content);
         if (code === 'turns_login') {
           setTurns((t) => (t ? { ...t, left: 0 } : t));
-          void requestLogin(TURNS_LOGIN_LINE);
+          // 서화: 첫 답변 뒤 두 번째 전송의 안내 문구와 버튼 (노션 서화 4절 「로그인 요청과 복귀 화면」)
+          void (persona.id === 'seohwa' ? requestLogin(LOGIN_LINES.seohwaChat, LOGIN_ACTIONS.seohwaChat) : requestLogin(TURNS_LOGIN_LINE));
         } else {
           const d = (e as { data?: { price?: number; credits?: number } }).data;
           setTurnPay({ price: d?.price ?? 1, credits: d?.credits ?? 0 });

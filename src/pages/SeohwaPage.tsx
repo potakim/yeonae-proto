@@ -48,6 +48,21 @@ export const SEOHWA_LINES = {
 export const SEOHWA_TOPICS = ['재회운', '새 인연운', '도화·매력', '결혼운 보기', '오늘의 연애운', '내 사주 다시 보기', '궁합 보기'] as const;
 /** 첫 화면(아직 고민을 보내기 전)의 추천 주제 (노션 서화 1.5.1) */
 export const SEOHWA_FIRST_TOPICS = ['다시 만날 수 있을까?', '새 인연은 언제 올까?', '내 사주에 도화가 있을까?', '결혼운 보기', '둘의 궁합 보기', '오늘의 연애운'] as const;
+/** 보낸 고민의 주제 (서버의 topicOf 와 같은 기준) */
+export const followTopicOf = (text: string): 'reunion' | 'dohwa' | 'love_outlook' | null =>
+  /재회|다시\s*만[나날났]|헤어진|전\s*(남친|여친|애인|연인)/.test(text) ? 'reunion' : /도화|매력/.test(text) ? 'dohwa' : /연애운|새\s*인연|인연이\s*언제|언제\s*(생|만나)|좋은\s*사람/.test(text) ? 'love_outlook' : null;
+/** 답변 아래 후속 질문 초안 (노션 서화 1.5.1 표의 버튼 이름). 누르면 입력창에 채우는 문장은 노션에 없어 앱이 정했다 (기획 확인) */
+export const SEOHWA_FOLLOWUPS: Record<string, [label: string, draft: string][]> = {
+  reunion: [
+    ['연락해도 될지 묻기', '그 사람한테 먼저 연락해도 될까?'],
+    ['새 인연운 보기', '새 인연은 언제 올까?'],
+  ],
+  love_outlook: [['내 매력 알아보기', '내 사주에 도화가 있을까?']],
+  dohwa: [
+    ['내 연애 성향 보기', '내 연애 성향 봐줘'],
+    ['새 인연운 묻기', '새 인연은 언제 올까?'],
+  ],
+};
 /** '결혼운 보기'만 보냈을 때 서화가 먼저 묻는 말 (노션 서화 1.5.2 「서화의 도입」). 고정 대사 */
 export const MARRIAGE_INTRO = '자네가 궁금한 건 언제 혼인하느냐는 거야, 아니면 어떤 사람하고 한집에서 살게 될지야?';
 export const isBareMarriageAsk = (text: string): boolean => /^(전체\s*)?결혼운(\s*(보기|봐\s*줘|보여\s*줘|볼래))?[.!?~]*$/.test(text.trim());
@@ -178,6 +193,8 @@ export default function SeohwaPage({
   const [compatError, setCompatError] = useState<string | null>(null);
   const [compatPay, setCompatPay] = useState<{ price: number; credits: number } | null>(null);
   const [handoff, setHandoff] = useState<CompatCardData | null>(null);
+  // 결과 없이 대화 중에 연애상담으로 이어가기: 방금 보낸 고민을 초안으로 확인받는다 (노션 서화 1.6)
+  const [plainHandoff, setPlainHandoff] = useState<string | null>(null);
   const [append, setAppend] = useState<{ items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number }>({ items: [], n: 0 });
   // 글자 풀이는 로그인 후 무료다 (노션 서화 1.4). 취소하면 원국과 화면 위치를 그대로 둔다. 성공하면 누른 칸을 바로 연다
   const openCell = async (c: ChartCell) => {
@@ -469,18 +486,19 @@ export default function SeohwaPage({
           }}
         />
       )}
-      {handoff && onHandoff && (
+      {(handoff || plainHandoff !== null) && onHandoff && (
         <HandoffSheet
-          draft={handoffDraftOf(handoff)}
+          draft={handoff ? handoffDraftOf(handoff) : (plainHandoff ?? '')}
           targets={[
             { id: 'hub-m', name: '최기훈', note: '오래 만나는 사이와 결혼 생활에서 차이를 어떻게 조율할지 함께 짚어요' },
             { id: 'hub-f', name: '김고은', note: '내 마음부터 정리하고 싶을 때' },
             { id: 'seonghyun', name: '이성현', note: '상대의 행동을 차분히 짚어 보고 싶을 때' },
             { id: 'soeun', name: '박소영', note: '어떤 말을 꺼낼지 정하고 싶을 때' },
           ]}
-          onClose={() => setHandoff(null)}
+          onClose={() => (setHandoff(null), setPlainHandoff(null))}
           onSend={(id, text) => {
             setHandoff(null);
+            setPlainHandoff(null);
             onHandoff(id, text);
           }}
         />
@@ -598,6 +616,16 @@ export default function SeohwaPage({
           ) : asksMarriage(lastUser) && !asksCompat(lastUser) ? (
             // 본인의 결혼운을 물었다: 요약 답 아래에 상세 풀이의 항목과 가격을 안내한다 (고르기 전에는 로그인·차감 없음)
             <MarriageCard store={store} birth={birth.input} question={lastUser} onDraft={(text) => setInject((v) => ({ text, n: v.n + 1 }))} onCounsel={onHandoff ? (text) => onHandoff('hub-m', text) : undefined} />
+          ) : lastUser ? (
+            // 재회·연애운·도화 답변 아래의 후속 질문 초안 (노션 서화 1.5.1 표)과, 결과 없이도 고를 수 있는 연애상담으로 이어가기 (1.6)
+            <div className="chip-row" aria-label="이어서 물어볼 것">
+              {(SEOHWA_FOLLOWUPS[followTopicOf(lastUser) ?? 'none'] ?? []).map(([label, draft]) => (
+                <button key={label} onClick={() => setInject((v) => ({ text: draft, n: v.n + 1 }))}>
+                  {label}
+                </button>
+              ))}
+              {onHandoff && <button onClick={() => setPlainHandoff(lastUser)}>연애상담으로 이어가기</button>}
+            </div>
           ) : null
         }
       />

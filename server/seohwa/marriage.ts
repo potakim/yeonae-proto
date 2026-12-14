@@ -12,7 +12,7 @@ import { TEN_GOD_GROUP, type TenGodGroup } from '../../src/lib/saju-analysis.js'
 import { toLlmPayload, type SajuResult } from '../../src/lib/saju.js';
 import { MARRIAGE_ITEMS, MARRIAGE_YEARS, type MarriageItemId } from '../../src/lib/seohwa/marriage.js';
 
-export const MARRIAGE_PROMPT_VERSION = 'seohwa-marriage-2026-12-14.1';
+export const MARRIAGE_PROMPT_VERSION = 'seohwa-marriage-2026-12-14.2';
 
 export interface YearFact {
   year: number;
@@ -100,7 +100,7 @@ export function marriageSystem(args: { saju: ReturnType<typeof toLlmPayload>; fa
 
 [앱 연결 규칙 — 위 글이 서화의 지침이고, 아래는 결혼운 상세 풀이를 받기 위해 앱이 붙인 형식이다]
 - <request> 는 서버가 계산한 값이다. 사주·연도에 관해서는 이 안의 값만 사실로 쓴다. 다시 계산하거나 없는 글자·신살·운을 지어내지 않는다.
-- requested_items 의 항목만 쓴다. 항목마다 그 rule 을 따르고, 서화의 말투(자네, 반말)로 2~4문장, 공백 포함 260자 이내로 쓴다. 명리 용어는 항목당 하나까지만 쓰고 바로 풀어 말한다.
+- requested_items 의 항목만 쓴다. 항목마다 그 rule 을 따르고, 서화의 말투(자네, 반말)로 2~4문장, '~렴'으로 끝맺지 않고('해 봐', '두자'처럼 쓴다), 공백 포함 260자 이내로 쓴다. 명리 용어는 항목당 하나까지만 쓰고 바로 풀어 말한다(반합·천간합 같은 말은 '서로 묶이는 기운'처럼 풀어 쓴다).
 - 배우자의 성격·직업·가족은 "이런 사람과 잘 맞겠다"는 가설로 말한다. 실제 인물의 신상처럼 단정하지 않는다. 지금 만나는 사람을 미래 배우자로 확정하지 않는다. 결혼하지 못한다는 뜻으로 풀지 않는다.
 - already_written 과 어긋나지 않게 쓴다. spouse_line_already_shown 이 있으면 spouse_line 에 그 문장을 그대로 넣는다.
 - birth_time_known 이 false 면 시주에 기댄 풀이는 하지 않는다.
