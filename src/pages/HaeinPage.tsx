@@ -271,10 +271,11 @@ export default function HaeinPage({ character, session, onCounsel }: { character
                     </div>
                   ))
               )}
+              {/* 설명 답에는 '내 마음·건넬 말'이 없으므로 표시를 따로 둔다 */}
+              {m.haein?.kind === 'reply' && m.haein.explained && <p className="arca-foot">성향 비교 결과의 설명 1회를 썼어요</p>}
               {m.haein?.kind === 'reply' && (m.haein.myLine || m.haein.sayLine) && (
                 <div className="haein-lines">
                   {m.haein.latest && <span className="haein-tag">최신 설명 반영</span>}
-                  {m.haein.explained && <span className="haein-tag">성향 비교 결과의 설명 1회를 썼어요</span>}
                   {m.haein.myLine && (
                     <p>
                       <em>내 마음</em>
