@@ -189,7 +189,27 @@ export const actorSettings = pgTable('actor_settings', {
   /** 아르카: 자유 질문 최초 1장 무료를 썼는가, 후속 채팅에서 정상 저장된 답 수 */
   tarotFreeUsed: boolean('tarot_free_used').notNull().default(false),
   tarotFollowTurns: integer('tarot_follow_turns').notNull().default(0),
+  /** 일반 상담 턴 집계 (server/v1/turns.ts) */
+  anonTurns: integer('anon_turns').notNull().default(0),
+  anonFirst: text('anon_first'),
+  anonSecond: text('anon_second'),
+  memberSince: date('member_since', { mode: 'string' }),
+  sharedUsed: integer('shared_used').notNull().default(0),
+  dailyUsed: integer('daily_used').notNull().default(0),
+  dailyDate: date('daily_date', { mode: 'string' }),
+  seohwaTurns: integer('seohwa_turns').notNull().default(0),
 });
+
+/** 상담사별 전용 4턴 중 쓴 수 */
+export const counselorTurns = pgTable(
+  'counselor_turns',
+  {
+    actorId: uuid('actor_id').notNull(),
+    character: text('character').notNull(),
+    used: integer('used').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.character] })],
+);
 
 /** 아르카 타로 회차: 서버가 추첨한 카드 배열과 확정 여부 */
 export const tarotRounds = pgTable('tarot_rounds', {

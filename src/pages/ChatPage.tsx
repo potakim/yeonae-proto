@@ -5,7 +5,7 @@ import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, ty
 import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
 import { requestLogin, setAccount, useAccount, type Account } from '../lib/auth-client';
-import { LOGIN_LINES } from '../data/pricing';
+import { LOGIN_LINES, TURNS_LOGIN_LINE } from '../data/pricing';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
 import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, noteFromDraft, practiceHeader, type NoteFields } from '../data/practice';
@@ -15,7 +15,7 @@ import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOf
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
-import { dateTitle, type Session } from '../lib/sessions/store';
+import { dateTitle, type Session, type TurnInfo } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
 import { PERSONAS, genderOfHub, pick } from '../lib/ai/personas';
 import { CrystalBall, TarotCardView, TarotPick } from '../components/Tarot';
@@ -347,11 +347,23 @@ export default function ChatPage({
   const practiceReady = account.member ? note.paid : note.confirmed;
   const [noteSheet, setNoteSheet] = useState(false);
   const [notePay, setNotePay] = useState<{ price: number; credits: number } | null>(null);
+  // 일반 상담 턴 (노션 일반 연애상담 BM 2.1~2.3): 잔여량은 서버 값의 사본이다. 다 쓰면 비로그인은 로그인 안내, 회원은 1크레딧 확인
+  const [turns, setTurns] = useState<TurnInfo | null>(null);
+  const [turnPay, setTurnPay] = useState<{ price: number; credits: number; advice?: boolean; free?: boolean } | null>(null);
+  const confirmTurn = useRef(false);
+  // 일반 상담(서버 저장 방)과 서화 자유 상담이 턴을 센다. 서화는 일반 상담과 따로 최초 5턴이다
+  const seohwaCounted = persona.id === 'seohwa' && typeof (store as { feature?: unknown }).feature === 'function';
+  const counted = (!!session.remote && !isTarot) || seohwaCounted;
+  useEffect(() => {
+    if (!counted) return;
+    void (store as { feature?: <T>(m: 'GET', p: string) => Promise<T> | null }).feature?.<TurnInfo>('GET', `/v1/turns?character=${character.id}`)?.then(setTurns).catch(() => {});
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 방을 열 때와 로그인 상태가 바뀔 때
+  }, [account.member, counted]);
   const [noteError, setNoteError] = useState<string | null>(null);
   type PracticeStore = {
     saveNote?: (id: string, note: NoteFields, confirm: boolean) => Promise<{ session: Session | undefined; charged: number; account: { credits: number } }>;
     practiceContext?: (id: string, type: 'real_reply' | 'situation', content: string) => Promise<Msg>;
-    practiceAdvice?: (id: string, requestId: string) => Promise<Msg>;
+    practiceAdvice?: (id: string, requestId: string, confirm?: boolean) => Promise<Msg>;
     startPractice?: (parentId: string, title: string) => Promise<Session>; practiceNote?: (id: string, action: 'confirm' | 'retry') => Promise<Session | undefined>; feature?: (m: 'POST', p: string, b?: unknown) => Promise<unknown> | null };
   const ps = store as PracticeStore;
   const closePracticeOffer = (i: number) => {
@@ -418,19 +430,25 @@ export default function ChatPage({
   };
   /** 담당 상담사에게 물어보기. 조언만 받고, 추천 문장은 사용자가 눌러야 입력창에 들어간다 */
   const adviceId = useRef<string | null>(null);
-  const askAdvice = async () => {
+  const askAdvice = async (confirmAdvice = false) => {
     if (practiceLock.current || !ps.practiceAdvice) return;
     practiceLock.current = true;
     setPracticeBusy(true);
     setError(null);
     adviceId.current ??= crypto.randomUUID();
     try {
-      const m = await ps.practiceAdvice(session.id, adviceId.current);
+      const m = await ps.practiceAdvice(session.id, adviceId.current, confirmAdvice);
       adviceId.current = null;
+      setTurnPay(null);
       setMsgs((cur) => (cur.some((x) => x.advice && x.content === m.content) ? cur : [...cur, m]));
     } catch (e) {
-      if ((e as { code?: string }).code !== 'processing') adviceId.current = null;
-      setError(e instanceof Error ? e.message : String(e));
+      const x = e as { code?: string; data?: { price?: number; credits?: number; source?: string } };
+      if (x.code !== 'processing') adviceId.current = null;
+      // 무료 조언이 없다: 일반 상담 1턴을 쓸지 먼저 확인받는다
+      if (x.code === 'advice_turn') setTurnPay({ price: x.data?.price ?? 0, credits: x.data?.credits ?? 0, advice: true, free: x.data?.source !== 'credit' });
+      else if (x.code === 'turns_pay') setTurnPay({ price: x.data?.price ?? 1, credits: x.data?.credits ?? 0, advice: true });
+      else if (x.code === 'turns_login') void requestLogin(TURNS_LOGIN_LINE);
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
       practiceLock.current = false;
       setPracticeBusy(false);
@@ -475,15 +493,21 @@ export default function ChatPage({
         return;
       }
       const shownCards = next.flatMap((m) => (m.card && m.card !== 'none' ? [m.card] : []));
-      type ChatRes = { reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']>; handoff?: string; handoffClosed?: string; practiceOffer?: boolean; virtual?: boolean };
+      type ChatRes = { turns?: TurnInfo; reply: string; silent?: boolean; card: Card; memo: ChatMemo; safety: { category: string } | null; evidence?: Evidence[]; episodes?: NonNullable<Session['episodes']>; handoff?: string; handoffClosed?: string; practiceOffer?: boolean; virtual?: boolean };
       // 서버에 저장되는 상담은 방 ID 와 새 말만 보낸다. 대화·메모는 서버가 갖고 있다
+      const confirmNow = confirmTurn.current;
+      confirmTurn.current = false;
       const remote = store.remoteReply?.(session.id, {
         content: next[next.length - 1].content,
         ...(session.topic && userTurnsBefore === 0 ? { topic: session.topic } : {}),
         ...(seenParts ? { seenParts } : {}),
         context: { hub, userAge: age, profile },
+        ...(confirmNow ? { confirm: true } : {}),
       });
-      const r = remote ? ((await remote) as ChatRes) : await postApi<ChatRes>('/api/chat', {
+      // 서화의 자유 상담은 서버가 턴을 세는 주소로 보낸다 (서버에 닿지 않는 미리보기에서는 예전 주소)
+      const viaSeohwa = !remote && seohwaCounted ? (store as { feature?: <T>(m: 'POST', p: string, b: unknown) => Promise<T> | null }).feature : undefined;
+      const chatBody = (extra: Record<string, unknown>) => (viaSeohwa?.call(store, 'POST', '/v1/seohwa/chat', { ...extra, ...(confirmNow ? { confirm: true } : {}) }) as Promise<ChatRes> | null | undefined) ?? postApi<ChatRes>('/api/chat', extra);
+      const r = remote ? ((await remote) as ChatRes) : await chatBody({
         hub,
         userAge: age,
         character: persona.id,
@@ -496,6 +520,10 @@ export default function ChatPage({
         messages: next.map(({ role, content }) => ({ role, content })),
       });
       if (r.episodes) setEpisodes(r.episodes);
+      if (r.turns) {
+        setTurns(r.turns);
+        setAccount({ credits: r.turns.credits });
+      }
       // "답장하지 마" — 서버가 아무 말도 보내지 않는다. 사용자 메시지만 남긴다
       if (r.silent || !r.reply) {
         const quiet = next.map((m, i) => (i === next.length - 1 ? { ...m, noReply: true } : m));
@@ -521,6 +549,22 @@ export default function ChatPage({
     } catch (e) {
       // 연습 체험 한도: 만들기 전에 막힌 요청이다. 보낸 말을 입력창으로 되돌리고 대화에는 남기지 않는다 (보류한 말을 자동으로 보내지 않는다)
       const code = (e as { code?: string }).code;
+      confirmTurn.current = false;
+      if (code === 'turns_login' || code === 'turns_pay') {
+        // 턴 한도: 만들기 전에 막힌 요청이다. 보낸 말을 입력창으로 되돌린다. 로그인·결제 확인 뒤에도 자동으로 보내지 않는다
+        const kept = next.slice(0, -1);
+        setMsgs(kept);
+        store.updateSession(session.id, { messages: kept });
+        setInput(next[next.length - 1].content);
+        if (code === 'turns_login') {
+          setTurns((t) => (t ? { ...t, left: 0 } : t));
+          void requestLogin(TURNS_LOGIN_LINE);
+        } else {
+          const d = (e as { data?: { price?: number; credits?: number } }).data;
+          setTurnPay({ price: d?.price ?? 1, credits: d?.credits ?? 0 });
+        }
+        return;
+      }
       if (code === 'login_required' || code === 'note_unpaid') {
         const kept = next.slice(0, -1);
         setMsgs(kept);
@@ -843,6 +887,51 @@ export default function ChatPage({
         <div className="practice-limit">
           <p>{PRACTICE.limit}</p>
           <p className="hint">{account.member ? '상대 노트를 확정하면 이 방에서 연습을 이어갈 수 있어요.' : PRACTICE.login}</p>
+        </div>
+      )}
+      {counted && turns && !loading && (
+        <p className="chat-turns">
+          {turns.left > 0 ? (
+            `무료 ${turns.left}턴 남았어요`
+          ) : turns.member ? (
+            `무료 턴을 모두 썼어요 · 1턴 1크레딧 (보유 ${turns.credits}크레딧)`
+          ) : (
+            <>
+              {TURNS_LOGIN_LINE}{' '}
+              <button className="btn-text" onClick={() => void requestLogin(TURNS_LOGIN_LINE)}>
+                로그인
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {turnPay && (
+        <div className="sheet-backdrop" onClick={() => setTurnPay(null)}>
+          <div className="sheet login-sheet" role="dialog" aria-modal="true" aria-label="이용 조건 확인" onClick={(e) => e.stopPropagation()}>
+            <p className="login-message">
+              {turnPay.advice && turnPay.free
+                ? '무료 조언을 모두 썼어요. 이번 조언은 남은 상담 1턴을 써요.'
+                : turnPay.credits < turnPay.price
+                  ? `크레딧이 부족해요. 보유 ${turnPay.credits}크레딧 · 필요 ${turnPay.price}크레딧. 충전은 준비 중이에요.`
+                  : `${turnPay.advice ? '무료 조언과 무료 턴을 모두 썼어요.' : '무료 턴을 모두 썼어요.'} 1턴에 ${turnPay.price}크레딧을 써요. 보유 ${turnPay.credits} → ${turnPay.credits - turnPay.price}크레딧`}
+            </p>
+            {(turnPay.free || turnPay.credits >= turnPay.price) && (
+              <button
+                className="btn-primary"
+                onClick={() => {
+                  if (turnPay.advice) return void askAdvice(true);
+                  setTurnPay(null);
+                  confirmTurn.current = true;
+                  void send();
+                }}
+              >
+                {turnPay.advice && turnPay.free ? '1턴 쓰고 조언 받기' : `${turnPay.price}크레딧으로 이어가기`}
+              </button>
+            )}
+            <button className="btn-text" onClick={() => setTurnPay(null)}>
+              나중에
+            </button>
+          </div>
         </div>
       )}
       <div className="chat-input">

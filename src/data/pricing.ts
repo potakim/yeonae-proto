@@ -28,3 +28,13 @@ export const LOGIN_LINES = {
   tarot: '질문을 보내려면 토스 로그인이 필요해요',
 } as const;
 export const LOGIN_ACTIONS = { reading: '토스로 로그인하기', compat: '무료로 궁합 보기' } as const;
+
+/**
+ * 일반 상담 턴 (노션 일반 연애상담 BM 2.1): 비로그인 공용 5턴·상담사 변경 1회, 회원 상담사별 전용 4턴 + 최초 공용 3턴,
+ * 가입 다음 날부터 매일 공용 3턴, 소진 뒤 1턴 1크레딧. 보상 광고와 멤버십 턴은 광고·구독 연동 뒤에 더한다.
+ */
+export const TURNS = { anon: 5, dedicated: 4, shared: 3, daily: 3, price: 1 } as const;
+/** 서화 자유 상담: 일반 상담과 별도로 최초 5턴 (비로그인 첫 답변 포함), 이후 1턴 1크레딧 */
+export const SEOHWA_TURNS = 5;
+/** 노션 최종기획안 1.3 「비로그인 5번째 답변 후」 */
+export const TURNS_LOGIN_LINE = '로그인하면 더 많은 채팅을 나눌 수 있어요';

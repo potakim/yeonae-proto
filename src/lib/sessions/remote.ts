@@ -76,6 +76,7 @@ interface SendResult {
   memo: ChatMemo | null;
   episodes?: NonNullable<Session['episodes']>;
   trial?: { left: number; total: number; advice?: number };
+  turns?: import('./store').TurnInfo;
 }
 
 export interface RemoteOptions {
@@ -397,8 +398,8 @@ export class RemoteSessionStore extends LocalSessionStore {
     return this.appendCopy(sessionId, r.message);
   }
   /** 연습 중 조언. requestId 를 다시 쓰면 같은 조언이 돌아온다 */
-  async practiceAdvice(sessionId: string, requestId: string): Promise<StoredMsg> {
-    const r = await this.call<{ message: MessageDto; usage: { left: number; advice: number }; replayed: boolean }>('POST', `/v1/rooms/${sessionId}/advice`, { requestId });
+  async practiceAdvice(sessionId: string, requestId: string, confirm = false): Promise<StoredMsg> {
+    const r = await this.call<{ message: MessageDto; usage: { left: number; advice: number }; replayed: boolean }>('POST', `/v1/rooms/${sessionId}/advice`, { requestId, ...(confirm ? { confirm: true } : {}) });
     setPracticeUsage(r.usage);
     return r.replayed ? toStored(r.message) : this.appendCopy(sessionId, r.message);
   }
@@ -417,7 +418,7 @@ export class RemoteSessionStore extends LocalSessionStore {
     box[roomId] = { requestId, content: args.content };
     this.saveOutbox(box);
 
-    const body = { requestId, content: args.content, ...(args.topic ? { topic: args.topic } : {}), ...(args.seenParts ? { seenParts: args.seenParts } : {}), context: args.context };
+    const body = { requestId, content: args.content, ...(args.topic ? { topic: args.topic } : {}), ...(args.seenParts ? { seenParts: args.seenParts } : {}), context: args.context, ...(args.confirm ? { confirm: true } : {}) };
     const post = () => this.call<SendResult>('POST', `/v1/rooms/${roomId}/messages`, body);
     let result: SendResult;
     try {
@@ -448,6 +449,7 @@ export class RemoteSessionStore extends LocalSessionStore {
       ...(reply?.practiceOffer ? { practiceOffer: true } : {}),
       ...(reply?.sender === 'virtual_partner' ? { virtual: true } : {}),
       ...(result.episodes && 'told' in result.episodes ? { episodes: result.episodes } : {}),
+      ...(result.turns ? { turns: result.turns } : {}),
     };
   }
 

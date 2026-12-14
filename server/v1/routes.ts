@@ -31,6 +31,9 @@ import { safetyNote } from '../../src/lib/ai/chat.js';
 import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
 import { mountTarot } from './tarot.js';
+import { createTurns } from './turns.js';
+import { SEOHWA_TURNS, TURNS, TURNS_LOGIN_LINE } from '../../src/data/pricing.js';
+import { strongCrisis } from '../../src/lib/ai/chat.js';
 
 /**
  * 시험용 로그인을 쓸 수 있는가. 토스 로그인이 붙기 전까지 시험 서버에서만 켠다.
@@ -78,6 +81,10 @@ export function createV1(options: V1Options) {
   const { db, keyring, env } = options;
   const now = options.now ?? (() => new Date());
   const v1 = new Hono<Vars>();
+  const turns = createTurns(db, now);
+  /** 턴을 쓸 수 없을 때의 공통 응답: 비로그인은 로그인 안내, 회원은 1크레딧 사용 확인 (노션 일반 연애상담 BM 2.3) */
+  const turnBlocked = (c: Ctx, q: { reason: 'login' | 'pay'; price: number; credits: number }) =>
+    q.reason === 'login' ? c.json({ error: TURNS_LOGIN_LINE, code: 'turns_login' }, 403) : c.json({ error: q.credits < q.price ? '크레딧이 부족해요.' : '무료 턴을 모두 썼어요.', code: 'turns_pay', price: q.price, credits: q.credits }, 402);
 
   const fail = (c: Ctx, status: 400 | 401 | 404 | 409 | 413 | 429, error: string, code?: string) => c.json(code ? { error, code } : { error }, status);
 
@@ -350,8 +357,14 @@ export function createV1(options: V1Options) {
     if (!isUuid(body.requestId)) return fail(c, 400, 'requestId(UUID)가 필요해요.');
     const [dup] = await db.select().from(messages).where(and(eq(messages.roomId, room.id), eq(messages.requestId, body.requestId)));
     if (dup) return c.json({ message: messageDto(dup), usage: await practiceUsage(actorId), replayed: true });
-    // 무료 조언이 없으면 일반 상담 1턴을 쓴다 — 턴 집계는 로그인 뒤에 붙는다
-    if ((await practiceUsage(actorId)).advice <= 0) return c.json({ error: '무료 조언을 모두 썼어요. 다음 조언부터는 일반 상담 1턴을 써요. 로그인 뒤에 이어 갈 수 있어요.', code: 'advice_paid' }, 403);
+    // 무료 조언이 없으면 일반 상담 1턴을 쓴다. 쓰기 전에 먼저 확인받는다 (노션 BM 2.2). 확인한 요청만 만든다
+    const paidAdvice = (await practiceUsage(actorId)).advice <= 0;
+    const adviceMember = (await accountOf(actorId)).member;
+    if (paidAdvice) {
+      const q = await turns.quote(actorId, room.character, adviceMember);
+      if (!q.ok && (q.reason === 'login' || q.credits < q.price)) return turnBlocked(c, q);
+      if (body.confirm !== true) return c.json({ error: '무료 조언을 모두 썼어요. 이번 조언은 일반 상담 1턴을 써요.', code: 'advice_turn', source: q.ok ? q.source : 'credit', price: q.ok ? 0 : q.price, credits: (await accountOf(actorId)).credits }, 402);
+    }
     const { history } = await practiceContext(room);
     if (!history.some((m) => m.role === 'assistant')) return fail(c, 409, '가상 상대의 답을 받은 뒤에 물어볼 수 있어요.', 'no_reply_yet');
     const out = await practiceAdvice(room.character, CHARACTER_PROMPTS[room.character], noteOf(room)!.text, history, env, options.deps);
@@ -364,7 +377,8 @@ export function createV1(options: V1Options) {
       const t = now();
       const [made] = await tx.insert(messages).values({ id, roomId: room.id, seq: locked.nextSeq, sender: 'advice', contentEnc: seal(keyring, out.advice, aad.content(id)), meta: { suggestion: out.suggestion, model: out.model, promptVersion: PRACTICE_PROMPT_VERSION }, requestId: body.requestId as string, createdAt: t }).returning();
       await tx.update(rooms).set({ nextSeq: locked.nextSeq + 1, updatedAt: t }).where(eq(rooms.id, room.id));
-      await tx.insert(actorSettings).values({ actorId, adviceUsed: 1 }).onConflictDoUpdate({ target: actorSettings.actorId, set: { adviceUsed: sql`${actorSettings.adviceUsed} + 1` } });
+      if (paidAdvice) await turns.spend(tx, actorId, room.character, adviceMember, true);
+      else await tx.insert(actorSettings).values({ actorId, adviceUsed: 1 }).onConflictDoUpdate({ target: actorSettings.actorId, set: { adviceUsed: sql`${actorSettings.adviceUsed} + 1` } });
       return made;
     });
     if (!row) return fail(c, 404, '없는 연습방이에요.');
@@ -459,7 +473,7 @@ export function createV1(options: V1Options) {
   });
 
   /** 연습방에서 보낸 말 → 가상 상대의 답 한 번. 정상 저장될 때만 체험 1회를 쓴다 */
-  async function practiceTurn(c: Ctx, actorId: string, room: RoomRow, requestId: string, content: string): Promise<Response> {
+  async function practiceTurn(c: Ctx, actorId: string, room: RoomRow, requestId: string, content: string, confirm: boolean): Promise<Response> {
     if (!room.noteEnc || !room.noteConfirmedAt) return fail(c, 409, '상대 노트 초안을 먼저 확인해 주세요.', 'note_required');
     const account = await accountOf(actorId);
     if (account.member) {
@@ -468,6 +482,11 @@ export function createV1(options: V1Options) {
     } else if ((await trialLeft(actorId)) <= 0) {
       // 비로그인: 세 번째 요청은 만들기 전에 막는다. 로그인 뒤에 이어 간다
       return c.json({ error: PRACTICE.login, code: 'login_required', limit: PRACTICE.limit }, 403);
+    }
+    // 가상 상대의 새 답변도 일반 상담 1턴이다: 담당 상담사의 전용분과 공용분을 함께 쓴다. 위험 신호가 분명한 말은 막지 않는다
+    if (!strongCrisis(content)) {
+      const q = await turns.quote(actorId, room.character, account.member);
+      if (!q.ok && (q.reason === 'login' || !confirm || q.credits < q.price)) return turnBlocked(c, q);
     }
     const attempt = await claim(c, requestId, actorId, room.id);
     if (typeof attempt !== 'number') return attempt;
@@ -496,6 +515,7 @@ export function createV1(options: V1Options) {
         // 정상 가상 답변 수는 회원도 센다 (무료 조언 적립 기준)
         if (safe) {
           await tx.insert(actorSettings).values({ actorId, practiceReplies: 1 }).onConflictDoUpdate({ target: actorSettings.actorId, set: { practiceReplies: sql`${actorSettings.practiceReplies} + 1` } });
+          await turns.spend(tx, actorId, room.character, account.member, confirm);
         }
         const done = await tx
           .update(requests)
@@ -509,7 +529,7 @@ export function createV1(options: V1Options) {
         await finish(requestId, attempt, 'room_deleted');
         return fail(c, 404, '없는 대화방이에요.');
       }
-      return c.json({ requestId, status: 'succeeded', replayed: false, silent: false, messages: saved.map(messageDto), memo: null, trial: await practiceUsage(actorId) });
+      return c.json({ requestId, status: 'succeeded', replayed: false, silent: false, messages: saved.map(messageDto), memo: null, trial: await practiceUsage(actorId), turns: await turns.summary(actorId, room.character, account.member) });
     } catch (error) {
       if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
       await finish(requestId, attempt, 'exception').catch(() => {});
@@ -525,6 +545,58 @@ export function createV1(options: V1Options) {
     return { member: actor?.kind === 'member', dev: !!row?.dev, credits: row?.credits ?? 0, devLogin: devLoginOn(env) };
   };
   v1.get('/account', async (c) => c.json(await accountOf(c.get('actorId'))));
+  // 이 상담사 방에서 지금 쓸 수 있는 턴 (화면의 잔여량 표시용. 실제 사용은 답변이 저장될 때 서버가 정한다)
+  v1.get('/turns', async (c) => {
+    const actorId = c.get('actorId');
+    const character = String(c.req.query('character') ?? '');
+    const member = (await accountOf(actorId)).member;
+    return c.json(character === 'saju-master' ? await seohwaTurns(actorId, member) : await turns.summary(actorId, character, member));
+  });
+  /**
+   * 서화 자유 상담 (노션 서화 4절): 일반 상담과 별도로 최초 5턴. 비로그인 첫 답변도 포함한다 (첫 답변은 로그인 없이, 두 번째 전송부터 로그인).
+   * 소진 뒤에는 1턴 1크레딧. 로그인·새 상담·재방문으로 초기화하지 않는다.
+   */
+  const seohwaTurns = async (actorId: string, member: boolean) => {
+    const [row] = await db.select({ used: actorSettings.seohwaTurns, credits: actorSettings.credits }).from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    const used = row?.used ?? 0;
+    const free = Math.max(0, SEOHWA_TURNS - used);
+    return { member, left: member ? free : used >= 1 ? 0 : free, free, credits: row?.credits ?? 0 };
+  };
+  v1.post('/seohwa/chat', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 60_000);
+    if (body instanceof Response) return body;
+    if (body.character !== 'seohwa') return fail(c, 400, '서화 상담만 받을 수 있어요.');
+    const account = await accountOf(actorId);
+    const before = await seohwaTurns(actorId, account.member);
+    const list = Array.isArray(body.messages) ? (body.messages as { role?: unknown; content?: unknown }[]) : [];
+    const lastUser = [...list].reverse().find((m) => m?.role === 'user');
+    const confirm = body.confirm === true;
+    // 위험 신호가 분명한 말은 한도·로그인과 무관하게 받는다 (안전 대화는 무료)
+    if (!strongCrisis(typeof lastUser?.content === 'string' ? lastUser.content : '')) {
+      if (!account.member && before.left <= 0) return turnBlocked(c, { reason: 'login', price: TURNS.price, credits: before.credits });
+      if (before.free <= 0 && (!confirm || before.credits < TURNS.price)) return turnBlocked(c, { reason: 'pay', price: TURNS.price, credits: before.credits });
+    }
+    const headers = new Headers({ 'content-type': 'application/json' });
+    for (const name of ['x-access-code', 'x-forwarded-for', 'x-real-ip']) {
+      const value = c.req.header(name);
+      if (value) headers.set(name, value);
+    }
+    const { confirm: _c, ...payload } = body;
+    void _c;
+    const response = await handleChat(new Request('http://internal/api/chat', { method: 'POST', headers, body: JSON.stringify(payload) }), { ...options.deps, env, now });
+    if (!response.ok) return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    const out = (await response.json()) as { reply?: string; silent?: boolean; safety?: unknown };
+    // 정상 답변일 때만 1턴: 무료 5턴을 먼저 쓰고, 다 썼으면 확인한 1크레딧을 쓴다
+    if (out.reply && !out.silent && !out.safety) {
+      await db.transaction(async (tx) => {
+        await tx.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+        const free = await tx.update(actorSettings).set({ seohwaTurns: sql`${actorSettings.seohwaTurns} + 1` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.seohwaTurns} < ${SEOHWA_TURNS}`)).returning({ id: actorSettings.actorId });
+        if (!free.length && confirm) await tx.update(actorSettings).set({ credits: sql`${actorSettings.credits} - ${TURNS.price}` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.credits} >= ${TURNS.price}`));
+      });
+    }
+    return c.json({ ...out, turns: await seohwaTurns(actorId, account.member) });
+  });
   /** 로그인이 필요한 기능의 공통 응답. 화면은 이 코드를 받으면 로그인 안내 시트를 연다 */
   const loginRequired = (c: Ctx, message: string) => c.json({ error: message, code: 'login_required' }, 403);
   /** 유료 확인이 필요하다: 비용과 잔액을 먼저 보여 주고, 사용자가 확정(confirm)한 요청만 실행한다 */
@@ -616,6 +688,7 @@ export function createV1(options: V1Options) {
       .update(actorSettings)
       .set({ devMember: true, credits: sql`${actorSettings.credits} + ${DEV_LOGIN_CREDITS}` })
       .where(and(eq(actorSettings.actorId, actorId), eq(actorSettings.devMember, false)));
+    await turns.markMember(actorId);
     return c.json(await accountOf(actorId));
   });
   // 시험용 로그아웃: 비로그인 상태로 돌아간다 (잔액과 기록은 그대로 둔다)
@@ -685,10 +758,17 @@ export function createV1(options: V1Options) {
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content) return fail(c, 400, 'content 가 필요해요.');
     if (content.length > MAX_CHARS) return fail(c, 400, `메시지는 ${MAX_CHARS}자까지 보낼 수 있어요.`, 'too_long');
-    if (room.kind === 'practice') return practiceTurn(c, actorId, room, requestId, content);
+    if (room.kind === 'practice') return practiceTurn(c, actorId, room, requestId, content, body.confirm === true);
     // 이번 단계는 일반 상담 4명만. 서화·타로 등은 전용 처리가 필요해 다음 차례에 연결한다
     if (!isV2Id(room.character) || room.kind !== 'chat') return fail(c, 400, '이 대화방은 아직 서버 저장 방식으로 보낼 수 없어요.', 'unsupported_room');
 
+    // 턴: 쓸 수 있는 혜택이 없으면 답을 만들기 전에 멈춘다 (비로그인은 로그인 안내, 회원은 1크레딧 확인). 위험 신호가 분명한 말은 막지 않는다
+    const member = (await accountOf(actorId)).member;
+    const confirm = body.confirm === true;
+    if (!strongCrisis(content)) {
+      const q = await turns.quote(actorId, room.character, member);
+      if (!q.ok && (q.reason === 'login' || !confirm || q.credits < q.price)) return turnBlocked(c, q);
+    }
     const attempt = await claim(c, requestId, actorId, room.id);
     if (typeof attempt !== 'number') return attempt;
 
@@ -782,6 +862,8 @@ export function createV1(options: V1Options) {
         }
         if (trimmed) await tx.update(messages).set({ contentEnc: seal(keyring, trimmed.content, aad.content(trimmed.id)) }).where(and(eq(messages.id, trimmed.id), eq(messages.roomId, room.id)));
         const inserted = await tx.insert(messages).values(rows).returning();
+        // 정상 답변이 저장될 때만 1턴을 쓴다 (여러 말풍선이어도 한 번). 답 없는 전송과 안전 대화는 쓰지 않는다
+        if (!silent && !out.safety) await turns.spend(tx, actorId, room.character, member, confirm);
         await tx
           .update(rooms)
           .set({
@@ -808,7 +890,7 @@ export function createV1(options: V1Options) {
       }
       // 상담 기억: 켜진 뒤에 시작한 상담에서, 평소 답변일 때만 최신 요약으로 바꿔 둔다. 실패해도 상담은 그대로다
       if (!out.safety) await remember(actorId, room.id, room.character, nextMemo, true).catch(() => {});
-      return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto), memo: nextMemo, episodes: nextEpisodes });
+      return c.json({ requestId, status: 'succeeded', replayed: false, silent, messages: saved.map(messageDto), memo: nextMemo, episodes: nextEpisodes, turns: await turns.summary(actorId, room.character, member) });
     } catch (error) {
       if (error instanceof Superseded) return fail(c, 409, '요청이 너무 오래 걸려 취소됐어요. 다시 보내 주세요.', 'superseded');
       await finish(requestId, attempt, 'exception').catch(() => {});

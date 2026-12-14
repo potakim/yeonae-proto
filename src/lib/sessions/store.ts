@@ -116,6 +116,19 @@ export interface RemoteReplyArgs {
   seenParts?: number;
   /** 성별·나이·말투. 토스 로그인 전까지만 화면이 보낸다 */
   context: Record<string, unknown>;
+  /** 무료 턴을 다 써서 1크레딧 사용을 확인하고 보내는 요청 */
+  confirm?: boolean;
+}
+/** 이 상담사 방에서 지금 쓸 수 있는 턴 (서버 값의 사본) */
+export interface TurnInfo {
+  member: boolean;
+  left: number;
+  dedicated?: number;
+  daily?: number;
+  shared?: number;
+  canSwitch?: boolean;
+  counselor?: string | null;
+  credits: number;
 }
 /** /api/chat 응답과 같은 모양 */
 export interface RemoteReply {
@@ -130,6 +143,7 @@ export interface RemoteReply {
   practiceOffer?: boolean;
   virtual?: boolean;
   trialLeft?: number;
+  turns?: TurnInfo;
 }
 
 export interface Partner {

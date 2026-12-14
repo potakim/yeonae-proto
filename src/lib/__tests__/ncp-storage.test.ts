@@ -106,16 +106,18 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
     return { status: res.status, body: (text ? JSON.parse(text) : null) as Record<string, any> | null };
   };
   const actor = async () => (await call('POST', '/v1/actors')).body!.token as string;
+  /** 턴 한도가 주제가 아닌 테스트용: 지금까지 만든 이용자의 비로그인 공용 턴을 넉넉하게 둔다 */
+  const unlimited = () => client.exec('insert into actor_settings (actor_id, anon_turns) select id, -1000 from actors on conflict (actor_id) do update set anon_turns = -1000');
   const room = async (token: string, character = 'hub-f') => (await call('POST', '/v1/rooms', token, { character, title: '새 상담' })).body!.room.id as string;
-  return { app, client, db, keyring, clock, call, actor, room, applied, raw, calls: () => calls };
+  return { app, client, db, keyring, clock, call, actor, room, applied, raw, unlimited, calls: () => calls };
 }
 
 describe('마이그레이션', () => {
-  it('표 16개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 17개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -639,6 +641,7 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
 
   it('같은 고민의 정상 답변이 4회 이상이고 맥락이 맞을 때 한 번만 제안한다. 짧은 반응은 세지 않는다', async () => {
     const t = await s.actor();
+    await s.unlimited();
     const room = await s.room(t, 'hub-f');
     next.fit = true;
     for (let i = 0; i < 3; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
@@ -662,6 +665,7 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
 
   it('거절하면 같은 고민에는 다시 권하지 않고, 새 고민으로 바뀌어 다시 4회가 되면 한 번 더 제안할 수 있다. 직접 요청은 횟수와 무관하다', async () => {
     const t = await s.actor();
+    await s.unlimited();
     const room = await s.room(t, 'hub-f');
     expect((await s.call('POST', `/v1/rooms/${room}/handoff`, t, { action: 'decline' })).status).toBe(409);
     next.fit = true;
@@ -688,6 +692,7 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
 
   it('넘겨받는 화면이 아직 없는 짝(성현·기훈·소영)은 횟수만 세고 제안하지 않는다', async () => {
     const t = await s.actor();
+    await s.unlimited();
     const room = await s.room(t, 'hub-m');
     next.fit = true;
     next.requested = true;
@@ -859,7 +864,13 @@ describe('/v1 대화 연습 2단계: 조언·실제 답장·새 상황 (노션 �
     expect(again.body).toMatchObject({ replayed: true });
     expect((await s.raw.rows("select count(*)::int as n from messages where sender = 'advice'"))[0].n).toBe(1);
     // 무료 조언을 다 쓰면 만들기 전에 알린다 (턴 차감은 로그인 뒤)
-    expect((await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: crypto.randomUUID() })).body!.code).toBe('advice_paid');
+    // 무료 조언이 없으면 일반 상담 1턴을 쓴다: 먼저 확인받고, 확인한 요청만 만들며 공용 턴이 1 줄어든다
+    const askTurn = await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: crypto.randomUUID() });
+    expect(askTurn.status).toBe(402);
+    expect(askTurn.body).toMatchObject({ code: 'advice_turn', source: 'anon' });
+    const leftBefore = (await s.call('GET', '/v1/turns?character=soeun', t)).body!.left;
+    expect((await s.call('POST', `/v1/rooms/${PID}/advice`, t, { requestId: crypto.randomUUID(), confirm: true })).status).toBe(200);
+    expect((await s.call('GET', '/v1/turns?character=soeun', t)).body!.left).toBe(leftBefore - 1);
     // 방을 지워도 사용 이력은 유지된다
     await s.call('DELETE', `/v1/rooms/${PID}`, t);
     expect((await s.raw.rows('select advice_used, practice_replies from actor_settings'))[0]).toMatchObject({ advice_used: 1, practice_replies: 1 });
@@ -1353,5 +1364,124 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect((await post('/v1/tarot/check', { parts: ['이번 달 주식 어떻게 될까요?'] })).body).toMatchObject({ status: 'out_of_scope', reply: '저는 연애 고민을 카드로 읽어 드려요.' });
     expect((await post('/v1/tarot/check', { parts: [] })).status).toBe(400);
     expect((await s.client.query('select 1 from tarot_rounds')).rows).toHaveLength(0);
+  });
+});
+
+describe('/v1 일반 상담 턴 집계 (노션 일반 연애상담 BM 2.1~2.3, 최종기획안 1.2·1.3)', () => {
+  const h = { 'x-access-code': 'code' };
+  const open = async (model?: CallModel) => {
+    const s = await setup(model, { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' });
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const room = async (character: string) => (await s.call('POST', '/v1/rooms', t, { character, title: '새 상담' }, h)).body!.room.id as string;
+    const say = (roomId: string, content: string, extra: Record<string, unknown> = {}) => s.call('POST', `/v1/rooms/${roomId}/messages`, t, { requestId: crypto.randomUUID(), content, context: {}, ...extra }, h);
+    const left = async (character: string) => (await s.call('GET', `/v1/turns?character=${character}`, t, undefined, h)).body!;
+    return { s, t, room, say, left };
+  };
+
+  it('비로그인: 공용 5턴, 상담사 변경은 한 번. 돌아가는 것도 두 번째 변경이라 로그인 안내가 나온다. 막힌 요청은 모델을 부르지 않는다', async () => {
+    const { s, room, say, left } = await open();
+    const goeun = await room('hub-f');
+    expect(await left('hub-f')).toMatchObject({ member: false, left: 5, canSwitch: false });
+    expect((await say(goeun, '고민 1')).body!.turns).toMatchObject({ left: 4, canSwitch: true, counselor: 'hub-f' });
+    await say(goeun, '고민 2');
+    // 성현으로 한 번 옮긴다: 5턴이 새로 생기지 않는다
+    expect((await left('seonghyun')).left).toBe(3);
+    const hyun = await room('seonghyun');
+    expect((await say(hyun, '고민 3')).body!.turns).toMatchObject({ left: 2, canSwitch: false, counselor: 'seonghyun' });
+    // 원래 상담사로 돌아가거나 세 번째 상담사로 가면 로그인 안내
+    const n = s.calls();
+    const back = await say(goeun, '다시 고은에게');
+    expect(back.status).toBe(403);
+    expect(back.body).toEqual({ error: '로그인하면 더 많은 채팅을 나눌 수 있어요', code: 'turns_login' });
+    expect((await say(await room('hub-m'), '기훈에게')).body!.code).toBe('turns_login');
+    expect(s.calls()).toBe(n);
+    await say(hyun, '고민 4');
+    expect((await say(hyun, '고민 5')).body!.turns.left).toBe(0);
+    expect((await say(hyun, '고민 6')).body!.code).toBe('turns_login');
+    // 막힌 말은 저장되지 않는다
+    expect((await s.call('GET', `/v1/rooms/${hyun}`, (await open()).t, undefined, h)).status).toBe(404);
+  });
+
+  it('회원: 상담사별 전용 4턴 → 최초 공용 3턴 → 1크레딧 확인. 가입 다음 날부터 매일 공용 3턴. 가입 전에 쓴 턴은 되돌리지도 다시 세지도 않는다', async () => {
+    const { s, t, room, say, left } = await open();
+    const goeun = await room('hub-f');
+    for (let i = 0; i < 5; i++) await say(goeun, `가입 전 ${i}`);
+    await s.call('POST', '/v1/dev/login', t, undefined, h);
+    expect(await left('hub-f')).toMatchObject({ member: true, dedicated: 4, daily: 0, shared: 3, left: 7, credits: 100 });
+    for (let i = 0; i < 4; i++) await say(goeun, `전용 ${i}`);
+    expect(await left('hub-f')).toMatchObject({ dedicated: 0, shared: 3 });
+    // 다른 상담사의 전용분은 그대로다
+    expect((await left('soeun')).dedicated).toBe(4);
+    for (let i = 0; i < 3; i++) await say(goeun, `공용 ${i}`);
+    expect((await left('hub-f')).left).toBe(0);
+    const n = s.calls();
+    const ask = await say(goeun, '하나 더');
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'turns_pay', price: 1, credits: 100 });
+    expect(s.calls()).toBe(n);
+    expect((await say(goeun, '하나 더', { confirm: true })).body!.turns.credits).toBe(99);
+    // 다음 날: 공용 3턴이 생기고, 그다음 날에는 남은 것이 넘어오지 않고 다시 3턴이다
+    s.clock.t = new Date('2026-12-11T15:00:01.000Z');
+    expect(await left('hub-f')).toMatchObject({ daily: 3, left: 3 });
+    await say(goeun, '오늘 1');
+    expect((await left('hub-m')).daily).toBe(2);
+    s.clock.t = new Date('2026-12-12T15:00:01.000Z');
+    expect((await left('hub-f')).daily).toBe(3);
+    expect((await s.call('GET', '/v1/account', t, undefined, h)).body!.credits).toBe(99);
+  });
+
+  it('답 없는 전송과 안전 대화는 턴을 쓰지 않고, 위험 신호가 분명한 말은 한도가 없어도 막지 않는다', async () => {
+    let mode: 'normal' | 'safety' = 'normal';
+    const { room, say, left } = await open(async () => ({ text: JSON.stringify({ category: mode === 'safety' ? 'crisis' : 'normal', focus: 'f', memo: { situation: '연애중', concern: '연락', partner: '', facts: [] }, reply: '답', card: 'none', episode_use: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } }));
+    const r = await room('hub-f');
+    mode = 'safety';
+    await say(r, '힘들어요');
+    expect((await left('hub-f')).left).toBe(5);
+    mode = 'normal';
+    for (let i = 0; i < 5; i++) await say(r, `고민 ${i}`);
+    expect((await say(r, '하나 더')).body!.code).toBe('turns_login');
+    mode = 'safety';
+    expect((await say(r, '죽고 싶어요')).status).toBe(200);
+    expect((await left('hub-f')).left).toBe(0);
+  });
+});
+
+describe('/v1 서화 자유 상담 턴 (노션 서화 4절): 일반 상담과 별도로 최초 5턴', () => {
+  const h = { 'x-access-code': 'code' };
+  const birth = { year: 1990, month: 5, day: 20, hour: 9, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female' };
+  it('비로그인은 첫 답변까지, 회원은 5턴까지 무료이고 그 뒤에는 확인한 1크레딧을 쓴다. 안전 안내는 세지 않고 일반 상담 턴과 섞이지 않는다', async () => {
+    let safety = false;
+    let calls = 0;
+    const s = await setup(
+      async () => {
+        calls += 1;
+        return { text: JSON.stringify({ category: safety ? 'crisis' : 'normal', focus: 'f', memo: { situation: '모름', concern: '', partner: '', facts: [] }, reply: '자네 사주를 보니 그렇구나.', card: 'none', evidence: [] }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const say = (content: string, extra: Record<string, unknown> = {}) => s.call('POST', '/v1/seohwa/chat', t, { character: 'seohwa', birth, messages: [{ role: 'user', content }], ...extra }, h);
+    const left = async () => (await s.call('GET', '/v1/turns?character=saju-master', t, undefined, h)).body!;
+    expect(await left()).toMatchObject({ member: false, left: 5, free: 5 });
+    expect((await say('재회운이 궁금해')).body).toMatchObject({ reply: '자네 사주를 보니 그렇구나.', turns: { left: 0, free: 4 } });
+    const n = calls;
+    expect((await say('하나 더 물을게')).body).toEqual({ error: '로그인하면 더 많은 채팅을 나눌 수 있어요', code: 'turns_login' });
+    expect(calls).toBe(n);
+    await s.call('POST', '/v1/dev/login', t, undefined, h);
+    // 로그인해도 쓴 턴은 그대로다 (다시 세지도 되돌리지도 않는다)
+    expect(await left()).toMatchObject({ member: true, left: 4, free: 4 });
+    safety = true;
+    await say('힘들어');
+    expect((await left()).free).toBe(4);
+    safety = false;
+    for (let i = 0; i < 4; i++) await say(`질문 ${i}`);
+    expect((await left()).free).toBe(0);
+    const ask = await say('하나 더');
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'turns_pay', price: 1, credits: 100 });
+    expect((await say('하나 더', { confirm: true })).body!.turns.credits).toBe(99);
+    // 일반 상담의 전용·공용 턴은 그대로다
+    expect((await s.call('GET', '/v1/turns?character=hub-f', t, undefined, h)).body).toMatchObject({ dedicated: 4, shared: 3 });
+    expect((await s.call('POST', '/v1/seohwa/chat', t, { character: 'hub-f', messages: [] }, h)).status).toBe(400);
   });
 });

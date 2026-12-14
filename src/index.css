@@ -4766,3 +4766,13 @@ button.chart-cell {
   font-size: 12px;
   color: var(--text-3);
 }
+.chat-turns {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.chat-turns .btn-text {
+  font-size: 12px;
+  padding: 0 4px;
+}
