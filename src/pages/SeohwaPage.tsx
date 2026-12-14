@@ -214,7 +214,7 @@ export default function SeohwaPage({
       const item = r.compat && !r.safety ? { role: 'assistant' as const, content: r.reply, compat: { ...r.compat, text: r.reply, id: crypto.randomUUID() } } : { role: 'assistant' as const, content: r.reply };
       setAppend((v) => ({ items: [item], n: v.n + 1 }));
       setCompatOpen(false);
-      setCompatAsk('dismissed');
+      setCompatDone(userTurns());
     } catch (e) {
       setCompatError(e instanceof RangeError ? '날짜와 시간을 다시 확인해 주세요.' : e instanceof Error ? e.message : '궁합을 불러오지 못했어요. 다시 시도해 주세요.');
     } finally {
@@ -224,7 +224,9 @@ export default function SeohwaPage({
   // 날짜는 비워 두고 시작한다 (예시 날짜가 그대로 제출되지 않게)
   const [form, setForm] = useState<SajuInput>(() => ({ ...defaultBirth('female'), year: 0, month: 0, day: 0 }));
   const [formError, setFormError] = useState<string | null>(null);
-  const [compatAsk, setCompatAsk] = useState<'show' | 'dismissed'>('show');
+  // 궁합 선택지를 닫은 시점(그때까지 보낸 말의 수). 그 뒤에 궁합을 다시 청하면 선택지를 다시 보인다
+  const [compatDone, setCompatDone] = useState(-1);
+  const userTurns = () => (session ? (store.getSession(session.id)?.messages.filter((m) => m.role === 'user').length ?? 0) : 0);
   // 오방기: 방마다 상태를 서버에서 받는다. 조회에 실패해도 상담은 그대로 된다 (고민 질문으로)
   const [obang, setObang] = useState<ObangStatus | null>(null);
   const [draw, setDraw] = useState<'pick' | 'view' | null>(null);
@@ -490,7 +492,7 @@ export default function SeohwaPage({
           onSubmit={(partner, label) => void runCompat(partner, label)}
           onUnknown={() => {
             setCompatOpen(false);
-            setCompatAsk('dismissed'); // 궁합을 계산하지 않고 본인 상담을 이어 간다
+            setCompatDone(userTurns()); // 궁합을 계산하지 않고 본인 상담을 이어 간다
           }}
           onClose={() => setCompatOpen(false)}
         />
@@ -517,7 +519,7 @@ export default function SeohwaPage({
         character={character}
         session={session}
         onSwitchSession={(s) => {
-          setCompatAsk('show');
+          setCompatDone(-1);
           onSession(s);
         }}
         go={go}
@@ -585,11 +587,11 @@ export default function SeohwaPage({
                 새로운 고민 이야기하기
               </button>
             </div>
-          ) : compatAsk === 'show' && asksCompat(lastUser) ? (
+          ) : compatDone !== userTurns() && asksCompat(lastUser) ? (
             <div className="chip-row" aria-label="궁합">
               <button onClick={() => (setCompatError(null), setCompatPay(null), setCompatOpen(true))}>상대방 정보 입력하기</button>
-              <button onClick={() => setCompatAsk('dismissed')}>생일을 몰라요</button>
-              <button onClick={() => setCompatAsk('dismissed')}>내 이야기 계속하기</button>
+              <button onClick={() => setCompatDone(userTurns())}>생일을 몰라요</button>
+              <button onClick={() => setCompatDone(userTurns())}>내 이야기 계속하기</button>
             </div>
           ) : null
         }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, nameOf, type Character } from '../data/characters';
 import { Avatar } from '../components/CharacterRow';
@@ -73,6 +73,16 @@ export function MyTab() {
   const [memoryDetail, setMemoryDetail] = useState(false);
   const memories = useMemories();
   const account = useAccount();
+  // 발급한 부적 (서버 보관). 다시 보는 것은 무료다
+  const [talismans, setTalismans] = useState<{ id: string; talismanId: string; name: string; hanja: string; wish: string; meaning: string; action: string; createdAt: string }[]>([]);
+  useEffect(() => {
+    const f = (store as { feature?: <T>(m: 'GET', p: string) => Promise<T> | null }).feature;
+    void f
+      ?.call(store, 'GET', '/v1/seohwa/talismans')
+      ?.then((r) => setTalismans((r as { items: typeof talismans }).items ?? []))
+      .catch(() => {});
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 마이를 열 때와 로그인 상태가 바뀔 때
+  }, [account.member]);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const changeMemory = (on: boolean) => {
     setMemoryError(false);
@@ -111,11 +121,27 @@ export function MyTab() {
         </button>
         <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
           <span>보관함</span>
-          <span className="my-note">저장된 결과 {analyses.length}개</span>
+          <span className="my-note">저장된 결과 {analyses.length + talismans.length}개</span>
         </button>
         {open === 'vault' && (
           <div className="my-panel">
             <AnalysisList items={analyses} />
+            {talismans.length > 0 && (
+              <div className="memory-list">
+                <strong>부적</strong>
+                {talismans.map((t) => (
+                  <details key={t.id} className="memory-item">
+                    <summary>
+                      {t.name}({t.hanja}) · {new Date(t.createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}
+                    </summary>
+                    <img className="talisman-image" src={`/seohwa/talisman/${t.talismanId}.webp`} alt={`${t.name} 부적 도안`} />
+                    <p>“{t.wish}”</p>
+                    <p>{t.meaning}</p>
+                    <p>{t.action}</p>
+                  </details>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <button

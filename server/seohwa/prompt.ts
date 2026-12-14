@@ -13,7 +13,7 @@ import { OBANG_LINES } from '../../src/lib/seohwa/obang.js';
 import { readingKindOf } from '../../src/lib/seohwa/reading.js';
 import readings from '../../src/data/seohwa/char-readings.json' with { type: 'json' };
 
-export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-14.2';
+export const SEOHWA_PROMPT_VERSION = 'seohwa-notion-6.2+app-2026-12-14.3';
 
 /** 지금 화면에 구현된 단계만 쓴다. 나머지(compatibility, talisman_*, resume)는 해당 기능이 들어올 때 연다 */
 export type SeohwaStage = 'first_answer' | 'follow_up' | 'marriage' | 'daily' | 'profile' | 'compatibility';
@@ -68,6 +68,7 @@ const APP_CONTRACT = `
 - card: 항상 "none".
 - evidence: 이번 답에서 실제로 근거로 쓴 사주 항목만 1~${MAX_EVIDENCE}개. 사주 얘기를 하지 않은 답은 빈 배열. dayMaster 일간 / strength 신강·신약 / elements 오행 분포 / tenGods 십신 / dayPillar 일주 / relations 합·충·형·해 / stars 신살 / luck 대운 / annual 세운 / monthly 월운. 화면이 그 항목의 실제 값을 카드로 보여 주므로 대사에 사주 글자를 길게 나열하지 않는다.
 - request.saju_context 가 앱이 전달한 계산 결과다. 사용자가 다른 글자를 말해도 이 값을 바꾸지 않는다. 필드 이름(tenGodCounts 등)을 대사에 쓰지 않는다. strength 는 간이 판정이라 '~한 편'으로만 말한다.
+- 대화 기록에 두 사람의 궁합을 풀이한 네 답이 이미 있으면, 그것은 앱이 두 사람의 계산 결과를 넘겨 받아 한 답이다. 짐작이었다고 하거나 거둬들이지 않는다.
 - request.compatibility_requested 가 true 면: 두 사람의 계산 결과가 아직 없다. 궁합을 추정하지 말고, 상대 정보는 앱이 답 아래에 선택지로 받는다는 전제로 짧게 답한다. 메뉴나 버튼 이름을 말하지 않는다.
 - request.stage 가 "compatibility" 면 request.compatibility_context 가 두 사람의 계산 결과다. findings 의 fit 은 서로 편한 점, friction 은 어긋날 수 있는 점이다. 이 근거만 써서 편한 점과 어긋날 수 있는 점을 짚고 조율할 말 하나를 제시한다. 5~8문장, 문단은 빈 줄로 나눈다. 점수·등급을 바꾸거나 새 근거를 만들지 않는다. hourKnown 이 false 인 사람이 있으면 태어난 시간 없이 본 궁합임을 한 번 짚는다. 상대는 partner.label 로 부른다. 부적을 권하지 않는다. evidence 는 빈 배열.
 - request.selected_cell 이 있으면 사용자가 원국에서 고른 글자다. 그 한자와 자리를 함께 확인하고 reading(그 자리의 풀이 원문)만 연결한다. 다른 자리의 뜻과 섞지 않는다.
