@@ -9,6 +9,7 @@ import type { Context, Hono } from 'hono';
 import { randomInt } from 'node:crypto';
 import { safetyNote, strongCrisis, withSafetyNote, type Category } from '../../src/lib/ai/chat.js';
 import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_FOLLOW_PRICE, TAROT_PRICE } from '../../src/data/pricing.js';
+import { ARCA_DAILY_TOPIC } from '../../src/data/tarot/lines.js';
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
@@ -55,7 +56,7 @@ export function mountTarot(x: TarotMount): void {
 
   const dto = (r: Round) => {
     const spec = TAROT_SPEC[r.product as TarotProduct];
-    const all = cardsOf(r.cards);
+    const all = cardsOf(r.cards, r.product as TarotProduct);
     const kept = r.product === 'extend' ? 1 : 0;
     return {
       id: r.id,
@@ -224,7 +225,7 @@ export function mountTarot(x: TarotMount): void {
   // 보관함 (2.2 「오늘은 여기까지」: 마이 → 보관함 → 타로에서 카드·방향·질문·날짜를 보고 무료로 다시 연다). 해석이 저장된 회차만
   v1.get('/tarot/rounds', async (c) => {
     const rows = await db.select().from(tarotRounds).where(and(eq(tarotRounds.actorId, c.get('actorId')), isNotNull(tarotRounds.confirmedAt))).orderBy(desc(tarotRounds.confirmedAt)).limit(100);
-    return c.json({ items: rows.map((r) => ({ id: r.id, product: r.product, cards: cardsOf(r.cards), question: partsOf(r), reading: readingOf(r), charged: r.paid, at: r.confirmedAt!.toISOString() })) });
+    return c.json({ items: rows.map((r) => ({ id: r.id, product: r.product, cards: cardsOf(r.cards, r.product as TarotProduct), question: partsOf(r), reading: readingOf(r), charged: r.paid, at: r.confirmedAt!.toISOString() })) });
   });
 
   v1.get('/tarot/rounds/:id', async (c) => {
@@ -252,7 +253,7 @@ export function mountTarot(x: TarotMount): void {
     if (!account.member) return x.loginRequired(c, LOGIN_LINES.tarot);
     let r = await own(actorId, c.req.param('id'));
     if (!r) return fail(c, 404, '없는 회차예요.');
-    const cards = cardsOf(r.cards);
+    const cards = cardsOf(r.cards, r.product as TarotProduct);
     // 이미 저장된 결과는 다시 열어도 추가 차감이 없다
     if (r.confirmedAt) return c.json({ status: 'reading', reply: readingOf(r), cards, charged: r.paid, benefit: r.benefit, replayed: true, account });
     if (!r.revealedAt) return fail(c, 409, '카드를 먼저 공개해 주세요.', 'not_revealed');
@@ -263,6 +264,11 @@ export function mountTarot(x: TarotMount): void {
     // 같은 글을 다시 보낸 것(실패 뒤 다시 읽기)은 한 번만 잇는다
     if (added && parts[parts.length - 1] !== added) {
       parts = (r.lastStatus === 'out_of_scope' ? [added] : [...parts, added]).slice(-MAX_PARTS);
+      [r] = await db.update(tarotRounds).set({ questionEnc: sealJson(keyring, parts, aadQ(r.id)) }).where(eq(tarotRounds.id, r.id)).returning();
+    }
+    // 오늘의 연애운은 질문을 받지 않는다: 보낸 고민이 없으면 '오늘의 관계 조언'으로 읽는다 (노션 유료 상품 BM 5절)
+    if (!parts.length && r.product === 'daily') {
+      parts = [ARCA_DAILY_TOPIC];
       [r] = await db.update(tarotRounds).set({ questionEnc: sealJson(keyring, parts, aadQ(r.id)) }).where(eq(tarotRounds.id, r.id)).returning();
     }
     if (!parts.length) return fail(c, 400, '고민을 적어 주세요.', 'no_question');
@@ -394,7 +400,7 @@ export function mountTarot(x: TarotMount): void {
     if (call instanceof Response) return passThrough(call);
     const model = env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light');
     const submitted = body.birthSubmitted === true && !!zodiac;
-    const user = arcaFollowMessage({ cards: cardsOf(round.cards), reading: readingOf(round) ?? '', zodiac, birthdayDeclined: body.birthdayDeclined === true, astrologyUsed: body.astrologyUsed === true, birthdaySubmitted: submitted, text: content });
+    const user = arcaFollowMessage({ cards: cardsOf(round.cards, round.product as TarotProduct), reading: readingOf(round) ?? '', zodiac, birthdayDeclined: body.birthdayDeclined === true, astrologyUsed: body.astrologyUsed === true, birthdaySubmitted: submitted, text: content });
     let out = await callJson<ArcaFollowOut>(call, { model, system: ARCA_SYSTEM, history: turns, user, schema: arcaFollowSchema, maxTokens: 900 }, 'arca-follow');
     if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
     // 생일을 물을 수 없는 상황(별자리가 있거나 거절함)인데 생일 제안으로 답해 본문이 비었으면 한 번 다시 받는다

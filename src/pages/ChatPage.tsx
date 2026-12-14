@@ -941,6 +941,8 @@ export default function ChatPage({
                 {turnPay.advice && turnPay.free ? '1턴 쓰고 조언 받기' : `${turnPay.price}크레딧으로 이어가기`}
               </button>
             )}
+            {/* 모두 소진: 다음 지급량과 시점을 흐린 글씨로 안내한다 (노션 최종기획안 「일반 상담」 한도 안내의 예시 문구) */}
+            {canSwitch && !turnPay.advice && account.member && <p className="hint">내일 무료 상담 3턴이 다시 제공돼요</p>}
             {/* 한도 도달: 무료분이 남은 다른 상담사, 내일 이어가기 (노션 일반 연애상담 BM 2.3) */}
             {canSwitch && !turnPay.advice && (
               <button

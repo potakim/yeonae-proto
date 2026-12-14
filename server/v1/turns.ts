@@ -53,8 +53,9 @@ export function createTurns(db: Db, now: () => Date) {
   async function quote(actorId: string, character: string, member: boolean): Promise<TurnQuote> {
     const sum = await summary(actorId, character, member);
     if (!member) return sum.left > 0 ? { ok: true, source: 'anon' } : { ok: false, reason: 'login', price: TURNS.price, credits: sum.credits };
-    if (sum.dedicated) return { ok: true, source: 'dedicated' };
+    // 만료가 가까운 것부터: 오늘의 공용분(자정에 사라진다) → 전용 최초분 → 공용 최초분 (노션 유료 상품 BM 6절·10.1)
     if (sum.daily) return { ok: true, source: 'daily' };
+    if (sum.dedicated) return { ok: true, source: 'dedicated' };
     if (sum.shared) return { ok: true, source: 'shared' };
     return { ok: false, reason: 'pay', price: TURNS.price, credits: sum.credits };
   }
@@ -72,13 +73,14 @@ export function createTurns(db: Db, now: () => Date) {
       );
       return ok ? 'anon' : null;
     }
-    await tx.insert(counselorTurns).values({ actorId, character, used: 0 }).onConflictDoNothing();
-    const own = await tx.update(counselorTurns).set({ used: sql`${counselorTurns.used} + 1` }).where(and(eq(counselorTurns.actorId, actorId), eq(counselorTurns.character, character), sql`${counselorTurns.used} < ${TURNS.dedicated}`)).returning({ used: counselorTurns.used });
-    if (own.length) return 'dedicated';
     const d = today();
     // 날짜가 바뀌었으면 오늘 것으로 새로 센다 (어제 남은 것은 넘어오지 않는다)
     await tx.update(actorSettings).set({ dailyDate: d, dailyUsed: 0 }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.dailyDate} is distinct from ${d}`));
+    // 만료가 가까운 것부터 쓴다: 오늘의 공용분 → 전용 최초분 → 공용 최초분. 가입 당일에는 오늘의 공용분이 없어 전용분부터 쓴다
     if (await hit({ dailyUsed: sql`${actorSettings.dailyUsed} + 1` }, sql`${actorSettings.memberSince} is not null and ${actorSettings.memberSince} < ${d} and ${actorSettings.dailyUsed} < ${TURNS.daily}`)) return 'daily';
+    await tx.insert(counselorTurns).values({ actorId, character, used: 0 }).onConflictDoNothing();
+    const own = await tx.update(counselorTurns).set({ used: sql`${counselorTurns.used} + 1` }).where(and(eq(counselorTurns.actorId, actorId), eq(counselorTurns.character, character), sql`${counselorTurns.used} < ${TURNS.dedicated}`)).returning({ used: counselorTurns.used });
+    if (own.length) return 'dedicated';
     if (await hit({ sharedUsed: sql`${actorSettings.sharedUsed} + 1` }, sql`${actorSettings.sharedUsed} < ${TURNS.shared}`)) return 'shared';
     if (confirm && (await hit({ credits: sql`${actorSettings.credits} - ${TURNS.price}` }, sql`${actorSettings.credits} >= ${TURNS.price}`))) return 'credit';
     return null;

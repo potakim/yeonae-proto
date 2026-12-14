@@ -115,7 +115,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 19개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql', '0018_tarot_products.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_marriage', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -1151,19 +1151,18 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect((await post(`/v1/tarot/rounds/${id}/reveal`)).body!.round.cards).toEqual(shown.cards);
     // 다른 ID 로 다시 만들어도 확정 전에는 같은 회차를 돌려준다 (새로 뽑지 않는다)
     expect((await post('/v1/tarot/rounds', { id: uuid(), product: 'daily' })).body!.round).toMatchObject({ id, revealed: true });
-    // 질문 없이 해석을 청하면 받지 않는다
-    expect((await post(`/v1/tarot/rounds/${id}/read`, {})).body!.code).toBe('no_question');
-    const read = await post(`/v1/tarot/rounds/${id}/read`, { question: '헤어질까 고민하고 있어요' });
+    // 오늘의 연애운은 질문을 받지 않는다: 질문 없이 '오늘의 관계 조언'으로 읽는다 (노션 유료 상품 BM 5절)
+    const read = await post(`/v1/tarot/rounds/${id}/read`, {});
+    expect(lastUser).toContain('오늘의 관계 조언');
     expect(read.body).toMatchObject({ status: 'reading', charged: 0, benefit: 'daily_free', replayed: false, account: { credits: 100 } });
     expect(read.body!.reply.split('\n')).toHaveLength(2);
     expect(lastUser).toContain('"stage":"reading"');
     expect(lastUser).toContain('"product":"daily"');
-    expect(lastUser).toContain('헤어질까 고민하고 있어요');
     // 다시 열면 저장된 결과를 그대로, 모델을 부르지 않는다
     const before = calls;
     expect((await post(`/v1/tarot/rounds/${id}/read`, {})).body).toMatchObject({ replayed: true, reply: read.body!.reply, charged: 0 });
     expect(calls).toBe(before);
-    expect((await get(`/v1/tarot/rounds/${id}`)).body!.round).toMatchObject({ done: true, reading: read.body!.reply, question: ['헤어질까 고민하고 있어요'] });
+    expect((await get(`/v1/tarot/rounds/${id}`)).body!.round).toMatchObject({ done: true, reading: read.body!.reply, question: ['오늘의 관계 조언'] });
     // 같은 날에는 다시 만들 수 없고, 한국 자정이 지나면 다시 열린다
     const again = await post('/v1/tarot/rounds', { id: uuid(), product: 'daily' });
     expect(again.status).toBe(409);
@@ -1237,7 +1236,7 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect((await get(`/v1/tarot/rounds/${id}`)).body!.round.question).toEqual(['연락 문제예요', '남자친구가 답장이 늦어요']);
     // 위험 신호가 분명한 글은 모델을 부르지 않고 안전 안내로 답한다
     const s2 = uuid();
-    await post('/v1/tarot/rounds', { id: s2, product: 'three', confirm: true });
+    await post('/v1/tarot/rounds', { id: s2, product: 'heart', confirm: true });
     await post(`/v1/tarot/rounds/${s2}/reveal`);
     const before = calls;
     const safe = await post(`/v1/tarot/rounds/${s2}/read`, { question: '요즘은 죽고 싶다는 생각만 들어요' });
@@ -1255,7 +1254,7 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect((await post('/v1/tarot/rounds', { id: five, product: 'five', confirm: true })).body!.round).toMatchObject({ pick: 5, of: 7, count: 5 });
     const shown = (await post(`/v1/tarot/rounds/${five}/reveal`)).body!.round;
     expect(new Set(shown.cards.map((x: { id: number }) => x.id)).size).toBe(5);
-    expect(shown.cards.map((x: { position: string }) => x.position)).toEqual(['지금의 상황', '내 마음', '상대의 기운', '걸리는 것', '다가오는 흐름']);
+    expect(shown.cards.map((x: { position: string }) => x.position)).toEqual(['과거 관계', '내 마음', '상대 상황', '장애물', '다음 행동']);
     expect(shown.lines).toHaveLength(5);
     const fiveRead = await post(`/v1/tarot/rounds/${five}/read`, { question: '다시 만나도 괜찮을까요?' });
     expect(fiveRead.body).toMatchObject({ charged: 10, account: { credits: 90 } });
@@ -1333,7 +1332,7 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     // 유료 회차: 설명 1회를 먼저 쓴다 (무료 턴은 그대로)
     follow = { intent: 'COUNSELING_CONTINUE', action: 'none', reply: '그 카드는 서두르지 않는 흐름으로 읽혀요.' };
     const paidRound = uuid();
-    await post('/v1/tarot/rounds', { id: paidRound, product: 'three', confirm: true });
+    await post('/v1/tarot/rounds', { id: paidRound, product: 'contact', confirm: true });
     await post(`/v1/tarot/rounds/${paidRound}/reveal`);
     await post(`/v1/tarot/rounds/${paidRound}/read`, { question: '다시 만나도 괜찮을까요?' });
     expect((await chat(paidRound, '두 번째 카드를 더 설명해 주세요')).body).toMatchObject({ counted: 'explain', charged: 0, follow: { freeLeft: 3 } });
@@ -1425,6 +1424,10 @@ describe('/v1 일반 상담 턴 집계 (노션 일반 연애상담 BM 2.1~2.3, �
     expect(await left('hub-f')).toMatchObject({ daily: 3, left: 3 });
     await say(goeun, '오늘 1');
     expect((await left('hub-m')).daily).toBe(2);
+    // 만료가 가까운 것부터 쓴다 (노션 유료 상품 BM 6절): 전용분이 남은 상담사에게도 오늘의 공용분을 먼저 쓴다
+    const gihun = await room('hub-m');
+    await say(gihun, '기훈에게');
+    expect(await left('hub-m')).toMatchObject({ daily: 1, dedicated: 4 });
     s.clock.t = new Date('2026-12-12T15:00:01.000Z');
     expect((await left('hub-f')).daily).toBe(3);
     expect((await s.call('GET', '/v1/account', t, undefined, h)).body!.credits).toBe(99);

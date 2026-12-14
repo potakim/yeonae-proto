@@ -24,8 +24,8 @@ export interface ArcaCard {
   /** 공개 때 화면에 보여 준 기본 의미 한 문장 */
   meaning: string;
 }
-export function cardsOf(refs: readonly TarotCardRef[]): ArcaCard[] {
-  const positions = positionsOf(refs.length);
+export function cardsOf(refs: readonly TarotCardRef[], product: TarotProduct): ArcaCard[] {
+  const positions = positionsOf(product);
   return refs.map((c, i) => ({ id: c.id, name: cardNameOf(c.id), reversed: c.reversed, orientation: orientationOf(c.reversed), position: positions[i] ?? '', meaning: meaningOf(c.id, c.reversed) }));
 }
 
@@ -56,7 +56,8 @@ const CONTRACT = `
 
 - "follow": 리딩이 끝난 뒤의 후속 대화다. 아래 「후속 대화」 규칙을 따른다.
 
-# 질문 판정 (모든 상품에 같다. request.product 가 "daily" 여도 같다)
+# 질문 판정
+- request.product 가 "daily" 이면 질문을 받지 않는 상품이다. 고민이 '오늘의 관계 조언'뿐이어도 되묻지 않고 바로 읽는다 (status 는 "reading"). 그 밖의 상품은 아래를 따른다.
 - "그냥 요즘 좀 그래요"처럼 어떤 관계나 상황인지 알 수 없으면 해석하지 않고 status 를 "need_question" 으로 한다. 한 가지만 되묻는다.
 - "헤어질까 고민하고 있어요"처럼 짧아도 고민이 분명하면 바로 읽는다.
 
@@ -66,7 +67,8 @@ const CONTRACT = `
 - 카드가 한 장이면: cards[0].reading 에 2~3문장으로 사용자가 겪는 갈등을 짚고 카드의 상징과 방향을 그 상황에 연결한다. closing 에 1~2문장으로 인연과 기운에 대한 상징 해석을 쓴다.
 - 카드가 여러 장이면: request.cards 의 순서대로 각 cards[i].reading 에 2문장 안팎으로, 그 자리의 주제(position)에서 이 카드가 사용자의 상황에 대해 무엇을 비추는지 쓴다. 각 reading 은 그 카드 이름으로 시작한다. closing 에 2문장 안팎으로 전체 흐름을 묶어 인연과 기운에 대한 상징 해석을 쓴다.
 - request.cards[].meaning 은 화면에 이미 보인 문장이다. 그 문장이나 카드의 사전적 의미를 다시 옮겨 적지 않는다. 사용자가 쓴 표현과 사정에 맞춰 풀어 쓴다.
-- request.product 가 "daily" 이면 오늘 하루의 연애 흐름이라는 관점에서 읽는다.
+- request.product 가 "daily" 이면 오늘 하루의 관계에서 마음에 둘 조언 한 가지를 카드의 상징으로 읽는다. 특정 상대나 사연을 지어내지 않는다.
+- 자리의 주제(position)가 '내가 고려할 행동', '행동 조언', '조언', '다음 행동'이면 그 자리에서만, 카드가 비추는 고려할 점 한 가지를 가능성으로 짚는다 ("~해 보는 쪽에 마음이 실려 있어요"처럼). 그 밖의 자리와 closing 에는 아래 규칙이 그대로다.
 - 행동 지시, 실천 과제, 연애 해결책을 제시하지 않는다 ("~해 보세요", "~하시길 바라요", "살펴보셔도 좋겠어요" 같은 권유로 끝내지 않는다). 상대의 속마음·재회 여부·날짜를 단정하지 않는다. "반드시", "운명적으로", "100%" 를 쓰지 않는다.
 - request.zodiac 이 null 이면 별자리나 실제 천체 현상(역행, 보름달, 행성 위치 등)을 말하지 않는다. 별자리 정보가 없다는 말도 하지 않는다. 확인 가능한 카드의 상징만으로 인연과 기운을 해석한다.
 - 무엇을 알 수 없다거나 단정할 수 없다는 설명을 덧붙이지 않는다. 가능성으로 표현하면 된다.

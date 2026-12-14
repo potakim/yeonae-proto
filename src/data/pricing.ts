@@ -15,7 +15,7 @@ export const NOTE_EDIT_PRICE = 1;
  * 3장 6크레딧, 5장 10크레딧, 같은 질문 확장 4크레딧. 후속 채팅은 최초 5턴 무료, 이후 1턴 1크레딧 (서화와 따로 센다).
  * 멤버십(실버·골드) 이용권은 구독이 붙은 뒤에 더한다.
  */
-export const TAROT_PRICE = { daily: 0, question: 2, three: 6, five: 10, extend: 4 } as const;
+export const TAROT_PRICE = { daily: 0, question: 2, heart: 6, contact: 6, choice: 6, three: 6, five: 10, extend: 4 } as const;
 export const TAROT_FOLLOW_FREE = 5;
 export const TAROT_FOLLOW_PRICE = 1;
 

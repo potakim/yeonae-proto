@@ -24,8 +24,13 @@ export const orientationOf = (reversed: boolean): Orientation => (reversed ? '�
 /** 채팅 안 카드 이미지 (360×576) */
 export const cardImage = (id: number): string => `/tarot/360/${String(id).padStart(2, '0')}.webp`;
 
-/** 상품: 오늘의 연애운 · 자유 질문 1장 · 3장 · 5장 · 같은 질문 확장(첫 카드 유지 + 2장) */
-export const TAROT_PRODUCTS = ['daily', 'question', 'three', 'five', 'extend'] as const;
+/**
+ * 상품 (노션 유료 상품 BM 5절 표): 오늘의 연애운 · 자유 질문 1장 · 3장 세 가지(상대방의 속마음·연락이 올 가능성·연락할까, 기다릴까)
+ * · 5장(관계 흐름·재회) · 같은 질문 확장(첫 카드 유지 + 2장). 'three' 는 주제를 나누기 전에 만든 회차를 다시 열 때만 쓴다.
+ */
+export const TAROT_PRODUCTS = ['daily', 'question', 'heart', 'contact', 'choice', 'three', 'five', 'extend'] as const;
+/** 지금 고를 수 있는 3장 상품 */
+export const TAROT_THREE = ['heart', 'contact', 'choice'] as const;
 export type TarotProduct = (typeof TAROT_PRODUCTS)[number];
 export const isTarotProduct = (v: unknown): v is TarotProduct => (TAROT_PRODUCTS as readonly unknown[]).includes(v);
 
@@ -37,19 +42,31 @@ export const isTarotProduct = (v: unknown): v is TarotProduct => (TAROT_PRODUCTS
 export const TAROT_SPEC: Record<TarotProduct, { cards: number; pick: number; of: number; replyMax: number }> = {
   daily: { cards: 1, pick: 1, of: 5, replyMax: 320 },
   question: { cards: 1, pick: 1, of: 5, replyMax: 320 },
+  heart: { cards: 3, pick: 3, of: 5, replyMax: 600 },
+  contact: { cards: 3, pick: 3, of: 5, replyMax: 600 },
+  choice: { cards: 3, pick: 3, of: 5, replyMax: 600 },
   three: { cards: 3, pick: 3, of: 5, replyMax: 600 },
   five: { cards: 5, pick: 5, of: 7, replyMax: 900 },
   extend: { cards: 3, pick: 2, of: 5, replyMax: 600 },
 };
 
 /**
- * 여러 장 리딩에서 자리마다 보는 주제. 노션은 "각 위치의 주제를 전달"한다고만 하고 주제 이름은 정하지 않았다 → 앱이 정한 초안 (기획 확인 목록).
+ * 여러 장 리딩에서 자리마다 보는 주제 (노션 유료 상품 BM 5절 표의 「카드 구성」).
+ * 확장은 같은 절의 안내 대사("첫 카드는 지금 당신의 마음을 … 연락하는 선택과 기다리는 선택을 각각")를 따른다.
+ * 'three' 는 주제를 나누기 전의 회차용이다 (그때 앱이 정한 주제).
  */
-export const TAROT_POSITIONS: Record<1 | 3 | 5, readonly string[]> = {
-  1: [''],
-  3: ['지나온 흐름', '지금의 마음', '다가오는 흐름'],
-  5: ['지금의 상황', '내 마음', '상대의 기운', '걸리는 것', '다가오는 흐름'],
+export const TAROT_POSITIONS: Record<TarotProduct, readonly string[]> = {
+  daily: [''],
+  question: [''],
+  heart: ['겉으로 보이는 태도', '상징적 해석', '내가 고려할 행동'],
+  contact: ['현재 분위기', '연락에 영향을 주는 상황', '행동 조언'],
+  choice: ['연락하는 선택', '기다리는 선택', '조언'],
+  three: ['지나온 흐름', '지금의 마음', '다가오는 흐름'],
+  five: ['과거 관계', '내 마음', '상대 상황', '장애물', '다음 행동'],
+  extend: ['지금 내 마음', '연락하는 선택', '기다리는 선택'],
 };
-export const positionsOf = (count: number): readonly string[] => TAROT_POSITIONS[count === 3 ? 3 : count === 5 ? 5 : 1];
+export const positionsOf = (product: TarotProduct): readonly string[] => TAROT_POSITIONS[product];
+/** 1장 → 3장 확장을 제안할 고민인가: 첫 카드가 확장 배열의 첫 주제(연락할지 기다릴지를 앞둔 내 마음)와 맞을 때만 (노션 유료 상품 BM 5절). 판정 낱말은 앱이 정했다 (기획 확인) */
+export const fitsExtend = (question: string): boolean => /연락|기다|먼저 (말|톡|카톡)|답장/.test(question);
 
 export const TAROT_MAX_QUESTION = 500;

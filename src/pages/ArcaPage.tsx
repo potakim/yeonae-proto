@@ -7,11 +7,11 @@ import { Avatar } from '../components/CharacterRow';
 import MemorySheet from '../components/MemorySheet';
 import { CrystalBall, TarotCardView } from '../components/Tarot';
 import type { Character } from '../data/characters';
-import { LOGIN_LINES } from '../data/pricing';
-import { TAROT_MAX_QUESTION, cardImage, type TarotProduct } from '../data/tarot/cards';
+import { LOGIN_LINES, TAROT_PRICE } from '../data/pricing';
+import { TAROT_MAX_QUESTION, TAROT_POSITIONS, TAROT_SPEC, TAROT_THREE, cardImage, fitsExtend, type TarotProduct } from '../data/tarot/cards';
 import { ARCA_BIRTH, ARCA_COMPAT, ARCA_COUNSEL } from '../data/tarot/lines';
 import { defaultBirth } from '../lib/birth-defaults';
-import { ARCA_ASK, ARCA_CLOSE_NOTE, ARCA_FAILED, ARCA_FAILED_NOTE, ARCA_GREETING, ARCA_GREETING_MEMBER, ARCA_PRODUCT_LABEL, ARCA_RETRY, ARCA_SCOPE_EXAMPLES, ARCA_SUBTITLE } from '../data/tarot/lines';
+import { ARCA_ASK, ARCA_CLOSE_NOTE, ARCA_EXTEND_LINE, ARCA_FAILED, ARCA_FAILED_NOTE, ARCA_GREETING, ARCA_GREETING_MEMBER, ARCA_PRODUCT_LABEL, ARCA_RETRY, ARCA_SCOPE_EXAMPLES, ARCA_SUBTITLE } from '../data/tarot/lines';
 import { strongCrisis } from '../lib/ai/chat';
 import { arcaChat, arcaCheck, arcaCreate, arcaRead, arcaReveal, arcaState, type ArcaRound, type ArcaState } from '../lib/arca-client';
 import { getAccount, requestLogin, setAccount, useAccount } from '../lib/auth-client';
@@ -193,9 +193,11 @@ export default function ArcaPage({
   const afterReveal = (round: ArcaRound) => {
     setPicking(null);
     const shown: ArcaCardView[] = round.cards;
-    push({ role: 'assistant', content: round.lines.join('\n'), fixed: true, arca: { kind: 'reveal', roundId: round.id, product: round.product, cards: shown } }, ...(round.question.length ? [] : [fixed(ARCA_ASK, 'ask', round.id)]));
+    // 오늘의 연애운은 질문을 받지 않는다: 카드를 공개하면 바로 오늘의 관계 조언을 읽는다 (노션 유료 상품 BM 5절)
+    const direct = round.question.length > 0 || round.product === 'daily';
+    push({ role: 'assistant', content: round.lines.join('\n'), fixed: true, arca: { kind: 'reveal', roundId: round.id, product: round.product, cards: shown } }, ...(direct ? [] : [fixed(ARCA_ASK, 'ask', round.id)]));
     // 이미 접수한 질문이 있으면 다시 묻지 않고 바로 읽는다
-    if (round.question.length) void read(round.id);
+    if (direct) void read(round.id);
   };
 
   /** 상품 선택 → 이용 조건 확인 → 회차 생성. 유료는 비용을 확인한 뒤에만 만든다 */
@@ -294,7 +296,7 @@ export default function ArcaPage({
 
   const price = (p: TarotProduct) => (state ? state.prices[p] : null);
   const sub = (p: TarotProduct): string =>
-    p === 'daily' ? (state?.daily.used ? '오늘은 이미 봤어요 · 자정에 다시 열려요' : '1장 · 오늘 무료') : p === 'question' ? (state?.firstFree ? '1장 · 첫 1장 무료' : `1장 · ${price(p) ?? 2}크레딧`) : `${p === 'three' ? 3 : 5}장 · ${price(p) ?? (p === 'three' ? 6 : 10)}크레딧`;
+    p === 'daily' ? (state?.daily.used ? '오늘은 이미 봤어요 · 자정에 다시 열려요' : '1장 · 오늘 무료') : p === 'question' ? (state?.firstFree ? '1장 · 첫 1장 무료' : `1장 · ${price(p) ?? 2}크레딧`) : `${TAROT_SPEC[p].cards}장 · ${TAROT_POSITIONS[p].join(', ')} · ${price(p) ?? TAROT_PRICE[p]}크레딧`;
   const originId = lastReading?.arca?.roundId;
 
   return (
@@ -394,7 +396,7 @@ export default function ArcaPage({
         )}
         {showChooser && (
           <div className="arca-products" role="group" aria-label="리딩 고르기">
-            {(['daily', 'question', 'three', 'five'] as const).map((p) => (
+            {(['daily', 'question', ...TAROT_THREE, 'five'] as const).map((p) => (
               <button key={p} disabled={p === 'daily' && !!state?.daily.used} onClick={() => void choose(p)}>
                 <strong>{ARCA_PRODUCT_LABEL[p]}</strong>
                 <span>{sub(p)}</span>
@@ -407,14 +409,18 @@ export default function ArcaPage({
             <button className="btn-primary" onClick={() => void choose('question', false, originId)}>
               다른 카드 한 장 더 · {state?.firstFree ? '무료' : `${price('question') ?? 2}크레딧`}
             </button>
-            {lastReading?.arca?.product === 'question' && (
-              <button className="btn-secondary" onClick={() => void choose('extend', false, originId)}>
-                {ARCA_PRODUCT_LABEL.extend} · {price('extend') ?? 4}크레딧
-              </button>
+            {/* 1장 → 3장 확장: 첫 카드가 확장 배열의 첫 주제와 맞을 때만 제안한다 (노션 유료 상품 BM 5절) */}
+            {lastReading?.arca?.product === 'question' && fitsExtend(lastQuestion() ?? '') && (
+              <>
+                <p className="hint">{ARCA_EXTEND_LINE}</p>
+                <button className="btn-secondary" onClick={() => void choose('extend', false, originId)}>
+                  {ARCA_PRODUCT_LABEL.extend} · {price('extend') ?? 4}크레딧
+                </button>
+              </>
             )}
             {more ? (
               <div className="arca-products">
-                {(['daily', 'three', 'five'] as const).map((p) => (
+                {(['daily', ...TAROT_THREE, 'five'] as const).map((p) => (
                   <button key={p} disabled={p === 'daily' && !!state?.daily.used} onClick={() => void choose(p, false, originId)}>
                     <strong>{ARCA_PRODUCT_LABEL[p]}</strong>
                     <span>{sub(p)}</span>
@@ -484,7 +490,7 @@ export default function ArcaPage({
             <p className="login-message">
               {pay.credits < pay.price
                 ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.`
-                : `${pay.kind === 'create' ? ARCA_PRODUCT_LABEL[pay.product] : pay.kind === 'chat' ? '무료 대화를 다 썼어요. 이어서 묻기' : '이번 리딩'} · ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
+                : `${pay.kind === 'create' ? `${ARCA_PRODUCT_LABEL[pay.product]} (${TAROT_SPEC[pay.product].cards}장${TAROT_POSITIONS[pay.product][0] ? ` · ${TAROT_POSITIONS[pay.product].join(', ')}` : ''})` : pay.kind === 'chat' ? '무료 대화를 다 썼어요. 이어서 묻기' : '이번 리딩'} · ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
             </p>
             {pay.credits >= pay.price && (
               <button className="btn-primary" disabled={!!loading} onClick={() => void (pay.kind === 'create' ? choose(pay.product, true, pay.originId) : pay.kind === 'chat' ? follow(pay.content, { pushed: true, confirm: true, requestId: pay.requestId, birthSubmitted: pay.birthSubmitted }) : read(pay.roundId, lastQuestion(), true))}>

@@ -36,6 +36,7 @@ export default function MarriageCard({ store, birth, question, onDraft, onCounse
   const [busy, setBusy] = useState<Target | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [counsel, setCounsel] = useState<string | null>(null);
+  const [later, setLater] = useState(false);
   const sig = JSON.stringify(birth);
   useEffect(() => {
     let alive = true;
@@ -71,6 +72,8 @@ export default function MarriageCard({ store, birth, question, onDraft, onCounse
   };
   const report = state.report;
   const titleOf = (t: Target) => (t === 'full' ? T.full : MARRIAGE_ITEMS.find((i) => i.id === t)!.title);
+  /** 확인 창에 보여 주는 제공 범위 (노션 유료 상품 BM 6절 「이용 확정」) */
+  const scopeOf = (t: Target) => (t === 'full' ? `여덟 항목 · 조회 기간 ${state.period}년` : `이 항목 한 가지 · 조회 기간 ${state.period}년`);
 
   return (
     <div className="silwoo-card marriage-card">
@@ -87,7 +90,21 @@ export default function MarriageCard({ store, birth, question, onDraft, onCounse
           {report.spouseLine}
         </p>
       ) : (
-        <p className="hint">{T.intro}</p>
+        <>
+          <p>{MARRIAGE_LINES.offer}</p>
+          {!later && (
+            <div className="arca-chips">
+              <button disabled={!!busy} onClick={() => void buy('timing', false)}>
+                혼인할 시기만 볼래요 · 5
+              </button>
+              <button disabled={!!busy} onClick={() => void buy('full', false)}>
+                결혼운 전체 보기 · {state.fullPrice}
+              </button>
+              <button onClick={() => setLater(true)}>다음에 볼게요</button>
+            </div>
+          )}
+          <p className="hint">{T.intro}</p>
+        </>
       )}
       {MARRIAGE_GROUPS.map((g) => (
         <div key={g} className="marriage-group">
@@ -167,7 +184,7 @@ export default function MarriageCard({ store, birth, question, onDraft, onCounse
         <div className="sheet-backdrop" onClick={() => setPay(null)}>
           <div className="sheet login-sheet" role="dialog" aria-modal="true" aria-label="이용 조건 확인" onClick={(e) => e.stopPropagation()}>
             <p className="login-message">
-              {pay.credits < pay.price ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.` : `${titleOf(pay.target)} · ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
+              {pay.credits < pay.price ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.` : `${titleOf(pay.target)} (${scopeOf(pay.target)}) · ${pay.price}크레딧을 써요.${pay.target === 'full' && pay.price < MARRIAGE_FULL_PRICE ? ` 이미 본 항목 값 ${MARRIAGE_FULL_PRICE - pay.price}크레딧을 뺐어요.` : ''} 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
             </p>
             {pay.credits >= pay.price && (
               <button className="btn-primary" disabled={!!busy} onClick={() => void buy(pay.target, true)}>

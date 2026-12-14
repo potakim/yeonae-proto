@@ -25,8 +25,12 @@ export const ARCA_CLOSE_NOTE = '대화방을 삭제하면 대화가 지워져요
 /** 노션 2.1 화면 16: 연락·썸·갈등·이별과 재회 예시. 문장은 (임시) */
 export const ARCA_SCOPE_EXAMPLES = ['연락이 뜸해진 그 사람, 어떤 마음일까요?', '이 썸은 어디로 흘러갈까요?', '자꾸 다투는 우리, 어떤 흐름일까요?', '헤어진 사람과 다시 이어질 수 있을까요?'] as const;
 
-/** 상품 이름 (임시: 노션은 '오늘의 연애운', '자유 질문', '3장 리딩', '5장 리딩'으로 부른다) */
-export const ARCA_PRODUCT_LABEL = { daily: '오늘의 연애운', question: '자유 질문', three: '3장 리딩', five: '5장 리딩', extend: '같은 질문 3장으로 확장' } as const;
+/** 상품 이름 (노션 유료 상품 BM 5절 표) */
+export const ARCA_PRODUCT_LABEL = { daily: '오늘의 연애운', question: '자유 질문', heart: '상대방의 속마음', contact: '연락이 올 가능성', choice: '연락할까, 기다릴까', three: '3장 리딩', five: '관계 흐름·재회', extend: '두 장 더 펼쳐보기' } as const;
+/** 1장 → 3장 확장 제안 (노션 유료 상품 BM 5절의 대사) */
+export const ARCA_EXTEND_LINE = '첫 카드는 지금 당신의 마음을 비추고 있어요. 두 장을 더 펼치면 연락하는 선택과 기다리는 선택을 각각 살펴볼 수 있어요.';
+/** 오늘의 연애운은 질문을 받지 않는다 (노션 유료 상품 BM 5절 「질문 입력이 없는 오늘의 연애운」). 해석 요청에 넣는 주제 */
+export const ARCA_DAILY_TOPIC = '오늘의 관계 조언';
 
 /** 생일 입력 창 (노션 7.8: 서화와 같은 레이아웃, 생년월일과 양력·음력만). 제목·안내·버튼 문구는 (임시) */
 export const ARCA_BIRTH = { title: '생일 알려주기', hint: '별자리를 보려고 생년월일과 양력·음력만 받아요. 태어난 시간과 성별은 묻지 않아요. 이 대화에서만 써요.', action: '알려주기', cancel: '괜찮아요', open: '생일 입력하기', decline: '괜찮아요', declined: '괜찮아요. 카드만으로 읽어 주세요.' } as const;
