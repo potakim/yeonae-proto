@@ -1776,7 +1776,7 @@ describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저�
         if (String(args.system).includes('두 사람의 성향 비교'))
           return { text: JSON.stringify({ items: ['contact', 'affection', 'conflict'].map((id) => ({ id, difference: `${id} 에서 두 분은 속도가 달라요.`, example: '나는 이럴 때 이렇게 느껴.' })), closing: '세 가지 모두 속도의 차이예요.', safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
         users.push(String(args.user));
-        return { text: JSON.stringify({ category: 'normal', reply: '연락 속도가 다르다는 건 이런 뜻이에요.', my_line: '', say_line: '', survey: [], ending: false, safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        return { text: JSON.stringify({ category: 'normal', reply: '연락 속도가 다르다는 건 이런 뜻이에요.', my_line: '나는 답이 늦으면 불안해.', say_line: '짧게라도 답해 줄래?', survey: [], ending: false, safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
       },
       { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
     );
@@ -1788,10 +1788,12 @@ describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저�
     const before = (await s.call('GET', '/v1/haein/turns', t, undefined, h)).body!.left as number;
     const first = await post('/v1/haein/chat', { messages: [{ role: 'user', content: '연락 속도가 다르다는 게 무슨 뜻이에요?' }], compareId: id });
     expect(first.body).toMatchObject({ charged: 0, counted: 'explain', turns: { left: before } }); // 상담 턴은 그대로
+    expect(first.body).toMatchObject({ myLine: '', sayLine: '' }); // 설명 답에는 내 마음·건넬 말을 붙이지 않는다
     expect(users[0]).toContain('<compare_result>');
     // 같은 결과로 두 번째부터는 상담 턴을 쓴다
     const second = await post('/v1/haein/chat', { messages: [{ role: 'user', content: '그럼 애정 표현은요?' }], compareId: id });
     expect(second.body).toMatchObject({ charged: 0, counted: null, turns: { left: before - 1 } });
+    expect(second.body).toMatchObject({ myLine: '나는 답이 늦으면 불안해.', sayLine: '짧게라도 답해 줄래?' });
     expect(users[1]).not.toContain('<compare_result>');
   });
 });

@@ -732,7 +732,9 @@ export function createV1(options: V1Options) {
       });
     }
     const survey = mode === 'chat' && body.surveyShown !== true && Array.isArray(out.data.survey) ? out.data.survey.map((x) => clean(x, 24)).filter(Boolean).slice(0, 3) : [];
-    return c.json({ category: 'normal', reply, myLine: mode === 'letter' ? '' : clean(out.data.my_line, 120), sayLine: mode === 'letter' ? '' : clean(out.data.say_line, 120), survey, ending: mode === 'chat' && out.data.ending === true, charged, counted, turns: await haeinLeft(actorId), promptVersion: HAEIN_PROMPT_VERSION });
+    return c.json({ category: 'normal', reply, // 비교 결과의 설명으로 답한 때에는 '내 마음·건넬 말'을 붙이지 않는다 (그 결과의 풀이이지 새 상담이 아니다)
+      myLine: mode === 'letter' || counted === 'explain' ? '' : clean(out.data.my_line, 120),
+      sayLine: mode === 'letter' || counted === 'explain' ? '' : clean(out.data.say_line, 120), survey, ending: mode === 'chat' && out.data.ending === true, charged, counted, turns: await haeinLeft(actorId), promptVersion: HAEIN_PROMPT_VERSION });
   });
   v1.get('/haein/turns', async (c) => c.json(await haeinLeft(c.get('actorId'))));
 
