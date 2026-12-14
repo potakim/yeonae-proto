@@ -52,4 +52,34 @@ export const ADVICE_STYLE: Record<PracticeCounselor, { how: string; example: { a
   soeun: { how: '보낼 문장의 표현을 다듬는다.', example: { advice: '갑작스러웠다는 건 먼저 인정해 주면 어때요? 연락한 이유도 짧게 덧붙여 봐요.', suggestion: '갑자기 연락해서 미안해. 그냥 잘 지내는지 궁금했어.' } },
   seonghyun: { how: '확인한 사실과 추측을 나눠 다음 질문을 제안한다.', example: { advice: '지금 확인된 건 갑작스러웠다는 말까지예요. 거절이라고 단정하지 말고, 지금 얘기해도 괜찮은지 물어봐요.', suggestion: '갑자기 연락해서 놀랐겠다. 지금 잠깐 얘기해도 괜찮아?' } },
 };
+/** 회원의 상대 노트 항목 (노션 일반 연애상담 07의 표). 앞의 셋은 필수, 뒤의 둘은 선택. 실명·연락처·사진은 받지 않는다 */
+export interface NoteFields {
+  alias: string;
+  relation: string;
+  goal: string;
+  tone: string;
+  recent: string;
+}
+export const NOTE_LABELS: Record<keyof NoteFields, { label: string; hint: string; required: boolean }> = {
+  alias: { label: '상대 호칭', hint: '별칭으로 적어 주세요. 예: 그 사람', required: true },
+  relation: { label: '현재 관계', hint: '예: 헤어진 지 한 달', required: true },
+  goal: { label: '대화 목적', hint: '예: 먼저 안부 묻기', required: true },
+  tone: { label: '평소 성격·말투', hint: '선택. 예: 표현이 적고 단답형, 이모티콘은 거의 안 씀', required: false },
+  recent: { label: '최근 상황·말투 예시', hint: '선택. 예: 마지막에 크게 다툼 / “응 알겠어. 잘 지내.”', required: false },
+};
+export const NOTE_KEYS = ['alias', 'relation', 'goal', 'tone', 'recent'] as const;
+export const MAX_NOTE_FIELD = 60;
+export const cleanNote = (v: unknown): NoteFields | null => {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const f = Object.fromEntries(NOTE_KEYS.map((k) => [k, typeof o[k] === 'string' ? (o[k] as string).replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE_FIELD) : ''])) as unknown as NoteFields;
+  return f.alias && f.relation && f.goal ? f : null;
+};
+/** 가상 상대·조언에 넘기는 한 줄 */
+export const noteLine = (f: NoteFields): string => NOTE_KEYS.map((k) => f[k]).filter(Boolean).join(' / ');
+/** 비로그인 초안(한 줄)을 항목으로 나눠 회원 노트의 처음 값으로 쓴다. 사용자가 고쳐서 저장한다 */
+export const noteFromDraft = (draft: string | null): NoteFields => {
+  const parts = (draft ?? '').split(' / ').map((x) => x.trim()).filter(Boolean);
+  return { alias: parts[0] ?? '그 사람', relation: parts[1] ?? '', goal: parts[2] ?? '', tone: parts.slice(3).join(', ').slice(0, MAX_NOTE_FIELD), recent: '' };
+};
 export const practiceHeader = (counselorName: string, left: number) => `${counselorName} · AI 가상 대화 · 남은 체험 ${left}턴`;

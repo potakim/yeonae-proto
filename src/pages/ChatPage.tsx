@@ -4,11 +4,12 @@ import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
 import { rememberRoom } from '../lib/memory-client';
-import { requestLogin, setAccount, type Account } from '../lib/auth-client';
+import { requestLogin, setAccount, useAccount, type Account } from '../lib/auth-client';
 import { LOGIN_LINES } from '../data/pricing';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
-import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, practiceHeader } from '../data/practice';
+import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, noteFromDraft, practiceHeader, type NoteFields } from '../data/practice';
+import NoteSheet from '../components/NoteSheet';
 import { usePracticeUsage } from '../lib/practice-client';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
 import CompatCard, { withLabel, type CompatCardData } from '../components/CompatCard';
@@ -340,8 +341,15 @@ export default function ChatPage({
   const [ctxForm, setCtxForm] = useState<{ type: 'real_reply' | 'situation'; text: string } | null>(null);
   const [practiceLimit, setPracticeLimit] = useState(false);
   const [practiceBusy, setPracticeBusy] = useState(false);
-  const [note, setNote] = useState<{ text: string | null; confirmed: boolean }>({ text: session.note ?? null, confirmed: !!session.noteConfirmed });
+  const [note, setNote] = useState<{ text: string | null; confirmed: boolean; paid: boolean; fields: NoteFields | null }>({ text: session.note ?? null, confirmed: !!session.noteConfirmed, paid: !!session.notePaid, fields: session.noteFields ?? null });
+  const account = useAccount();
+  // 회원은 노트를 유료로 확정해야 연습이 열린다. 비로그인은 초안을 확인하면 체험한다
+  const practiceReady = account.member ? note.paid : note.confirmed;
+  const [noteSheet, setNoteSheet] = useState(false);
+  const [notePay, setNotePay] = useState<{ price: number; credits: number } | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
   type PracticeStore = {
+    saveNote?: (id: string, note: NoteFields, confirm: boolean) => Promise<{ session: Session | undefined; charged: number; account: { credits: number } }>;
     practiceContext?: (id: string, type: 'real_reply' | 'situation', content: string) => Promise<Msg>;
     practiceAdvice?: (id: string, requestId: string) => Promise<Msg>;
     startPractice?: (parentId: string, title: string) => Promise<Session>; practiceNote?: (id: string, action: 'confirm' | 'retry') => Promise<Session | undefined>; feature?: (m: 'POST', p: string, b?: unknown) => Promise<unknown> | null };
@@ -364,6 +372,28 @@ export default function ChatPage({
       onSwitchSession?.(made);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      practiceLock.current = false;
+      setPracticeBusy(false);
+    }
+  };
+  /** 회원의 노트 확정·수정: 비용을 먼저 확인받고, 다시 눌렀을 때 저장과 차감을 함께 확정한다 */
+  const saveNote = async (fields: NoteFields, confirm: boolean) => {
+    if (practiceLock.current || !ps.saveNote) return;
+    practiceLock.current = true;
+    setPracticeBusy(true);
+    setNoteError(null);
+    try {
+      const r = await ps.saveNote(session.id, fields, confirm);
+      setAccount({ credits: r.account.credits });
+      if (r.session) setNote({ text: r.session.note ?? null, confirmed: true, paid: !!r.session.notePaid, fields: r.session.noteFields ?? null });
+      setNotePay(null);
+      setNoteSheet(false);
+      setPracticeLimit(false);
+    } catch (e) {
+      const err = e as { code?: string; data?: { price?: number; credits?: number }; message?: string };
+      if (err.code === 'payment_required' || err.code === 'insufficient_credits') setNotePay({ price: err.data?.price ?? 0, credits: err.data?.credits ?? 0 });
+      else setNoteError(err.message ?? '저장하지 못했어요. 다시 시도해 주세요.');
     } finally {
       practiceLock.current = false;
       setPracticeBusy(false);
@@ -412,7 +442,7 @@ export default function ChatPage({
     setError(null);
     try {
       const s2 = await ps.practiceNote(session.id, action);
-      if (s2) setNote({ text: s2.note ?? null, confirmed: !!s2.noteConfirmed });
+      if (s2) setNote((n) => ({ ...n, text: s2.note ?? null, confirmed: !!s2.noteConfirmed }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -490,12 +520,18 @@ export default function ChatPage({
       persist(all, typed, userTurnsBefore, r.memo ?? memo, r.episodes ?? episodes);
     } catch (e) {
       // 연습 체험 한도: 만들기 전에 막힌 요청이다. 보낸 말을 입력창으로 되돌리고 대화에는 남기지 않는다 (보류한 말을 자동으로 보내지 않는다)
-      if ((e as { code?: string }).code === 'login_required') {
+      const code = (e as { code?: string }).code;
+      if (code === 'login_required' || code === 'note_unpaid') {
         const kept = next.slice(0, -1);
         setMsgs(kept);
         store.updateSession(session.id, { messages: kept });
         setInput(next[next.length - 1].content);
         setPracticeLimit(true);
+        // 로그인하면 같은 방·초안으로 돌아와 노트 확정을 따로 확인받는다. 자동으로 결제하거나 보류한 말을 보내지 않는다
+        if (code === 'note_unpaid' || (await requestLogin(PRACTICE.login))) {
+          setNotePay(null);
+          setNoteSheet(true);
+        }
         return;
       }
       // 보낸 메시지는 이미 저장돼 있다. 입력창으로 되돌리지 않고 '답변 다시 받기'로 이어 간다
@@ -583,12 +619,18 @@ export default function ChatPage({
       <div className="chat-list">
         {practice ? (
           <div className="practice-head">
-            <strong>{practiceHeader(who, trial ?? PRACTICE_TRIAL)}</strong>
+            <strong>{account.member ? `${who} · AI 가상 대화` : practiceHeader(who, trial ?? PRACTICE_TRIAL)}</strong>
             <p className="hint">{PRACTICE.notice}</p>
             <div className="practice-note">
               <span>{PRACTICE.noteTitle}</span>
               {note.text ? <p>{note.text}</p> : <p className="hint">초안을 만들지 못했어요. 다시 만들어 볼게요.</p>}
-              {!note.confirmed &&
+              {account.member && (
+                <button className="btn-secondary" onClick={() => (setNotePay(null), setNoteError(null), setNoteSheet(true))}>
+                  {note.paid ? '상대 노트 수정하기' : '상대 노트 설정하기'}
+                </button>
+              )}
+              {!account.member &&
+                !note.confirmed &&
                 (note.text ? (
                   <>
                     <p className="hint">이 상담에서 내가 한 말로 만든 초안이에요. 서버에 임시로 저장했어요. 확인하면 연습을 시작해요.</p>
@@ -768,7 +810,10 @@ export default function ChatPage({
           </div>
         </div>
       )}
-      {practice && note.confirmed && isPracticeCounselor(persona.id) && (
+      {noteSheet && (
+        <NoteSheet first={!note.paid} initial={note.fields ?? noteFromDraft(note.text)} busy={practiceBusy} pay={notePay} error={noteError} onSave={(f, confirm) => void saveNote(f, confirm)} onClose={() => setNoteSheet(false)} />
+      )}
+      {practice && practiceReady && isPracticeCounselor(persona.id) && (
         <div className="practice-tools">
           {ctxForm ? (
             <div className="practice-form">
@@ -797,7 +842,7 @@ export default function ChatPage({
       {practice && practiceLimit && (
         <div className="practice-limit">
           <p>{PRACTICE.limit}</p>
-          <p className="hint">{PRACTICE.login} 토스 로그인은 준비 중이에요.</p>
+          <p className="hint">{account.member ? '상대 노트를 확정하면 이 방에서 연습을 이어갈 수 있어요.' : PRACTICE.login}</p>
         </div>
       )}
       <div className="chat-input">
@@ -814,7 +859,7 @@ export default function ChatPage({
             }
           }}
         />
-        <button className="btn-primary" disabled={!input.trim() || loading || !!pendingTarot || (practice && !note.confirmed)} onClick={send}>
+        <button className="btn-primary" disabled={!input.trim() || loading || !!pendingTarot || (practice && !practiceReady && !(account.member && !note.paid))} onClick={send}>
           보내기
         </button>
       </div>

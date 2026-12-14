@@ -72,6 +72,9 @@ export interface Session {
   kind?: 'practice';
   note?: string | null;
   noteConfirmed?: boolean;
+  /** 회원이 저장한 노트 항목과 유료 확정 여부 */
+  noteFields?: { alias: string; relation: string; goal: string; tone: string; recent: string } | null;
+  notePaid?: boolean;
 }
 
 /** 서버 저장 방식으로 답을 받을 때 넘기는 값 */

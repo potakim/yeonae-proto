@@ -113,7 +113,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 14개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -974,6 +974,58 @@ describe('/v1 서화 궁합·부적의 로그인과 이용 조건 (노션 서화
     expect((await s.call('GET', '/v1/seohwa/talismans', t, undefined, h)).body!.items.length).toBe(2);
     // 소망과 뜻풀이는 암호화해 저장한다
     expect(String((await s.raw.rows("select encode(content_enc, 'escape') as c from talismans limit 1"))[0].c)).not.toContain('끝까지');
+  });
+});
+
+describe('/v1 대화 연습: 로그인 뒤 상대 노트 확정 (노션 3.1.1)', () => {
+  const h = { 'x-access-code': 'code' };
+  const PID = '88888888-8888-4888-8888-888888888888';
+  const fields = { alias: '그 사람', relation: '헤어진 지 한 달', goal: '먼저 안부 묻기', tone: '단답형', recent: '' };
+  const open = async () => {
+    let n = 0;
+    const seen: string[] = [];
+    const s = await setup(
+      async (args) => {
+        const system = String(args.system);
+        seen.push(system);
+        if (system.includes('상대 노트 초안')) return { text: JSON.stringify({ note: '그 사람 / 헤어진 지 한 달 / 안부 묻기' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        if (system.includes("'가상 상대' 역할")) return { text: JSON.stringify({ category: 'normal', reply: `가상 답 ${(n += 1)}` }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        return { text: JSON.stringify({ category: 'normal', focus: 'f', memo: { situation: '이별', concern: '연락', partner: '', facts: [] }, reply: '응', card: 'none', episode_use: 'none', worry: 'same_worry', handoff_fit: false, handoff_requested: false, practice_offer: true }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const post = (path: string, body?: unknown) => s.call('POST', path, t, body, h);
+    const room = (await post('/v1/rooms', { character: 'soeun', title: '새 상담' })).body!.room.id as string;
+    await post(`/v1/rooms/${room}/messages`, { requestId: crypto.randomUUID(), content: '먼저 안부를 묻고 싶어' });
+    await post(`/v1/rooms/${room}/practice`, { id: PID });
+    await post(`/v1/rooms/${PID}/note`, { action: 'confirm' });
+    const say = (content: string) => post(`/v1/rooms/${PID}/messages`, { requestId: crypto.randomUUID(), content });
+    return { s, t, post, say, seen };
+  };
+
+  it('체험 2회 뒤 로그인하면 노트를 확정해야 이어진다. 최초 확정 2크레딧, 달라진 저장 1크레딧, 무변경은 무료', async () => {
+    const { post, say, seen } = await open();
+    await say('잘 지내?');
+    await say('그냥 생각나서');
+    expect((await say('시간 돼?')).body!.code).toBe('login_required');
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: fields, confirm: true })).body!.code).toBe('login_required');
+    await post('/v1/dev/login');
+    // 로그인만으로는 이어지지 않는다
+    expect((await say('시간 돼?')).body).toMatchObject({ code: 'note_unpaid', price: 2 });
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: { alias: '그 사람' }, confirm: true })).status).toBe(400);
+    // 비용을 확인하기 전에는 저장하지 않는다
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: fields })).body).toMatchObject({ code: 'payment_required', price: 2, credits: 100 });
+    const saved = await post(`/v1/rooms/${PID}/note`, { action: 'save', note: fields, confirm: true });
+    expect(saved.body).toMatchObject({ charged: 2, account: { credits: 98 }, room: { notePaid: true, note: '그 사람 / 헤어진 지 한 달 / 먼저 안부 묻기 / 단답형', noteFields: fields } });
+    const third = await say('시간 돼?');
+    expect(third.status).toBe(200);
+    expect(seen[seen.length - 1]).toContain('그 사람 / 헤어진 지 한 달 / 먼저 안부 묻기 / 단답형');
+    // 무변경 저장은 무료, 달라진 저장은 1크레딧
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: fields })).body).toMatchObject({ charged: 0, account: { credits: 98 } });
+    const edited = { ...fields, tone: '이모티콘을 거의 안 씀' };
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: edited })).body).toMatchObject({ code: 'payment_required', price: 1 });
+    expect((await post(`/v1/rooms/${PID}/note`, { action: 'save', note: edited, confirm: true })).body).toMatchObject({ charged: 1, account: { credits: 97 } });
   });
 });
 

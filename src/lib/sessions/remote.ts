@@ -52,6 +52,8 @@ interface RoomDto {
   kind?: string;
   note?: string | null;
   noteConfirmed?: boolean;
+  noteFields?: Session['noteFields'];
+  notePaid?: boolean;
   handoffOpen?: boolean;
   practiceOpen?: boolean;
 }
@@ -215,7 +217,7 @@ export class RemoteSessionStore extends LocalSessionStore {
           .map(toStored)
           .map((m) => (m.handoff && !detail.room.handoffOpen ? { ...m, handoffDone: true } : m))
           .map((m) => (m.practiceOffer && !detail.room.practiceOpen ? { ...m, practiceDone: true } : m)),
-        ...(detail.room.kind === 'practice' ? { kind: 'practice' as const, note: detail.room.note ?? null, noteConfirmed: !!detail.room.noteConfirmed } : {}),
+        ...(detail.room.kind === 'practice' ? { kind: 'practice' as const, note: detail.room.note ?? null, noteConfirmed: !!detail.room.noteConfirmed, noteFields: detail.room.noteFields ?? null, notePaid: !!detail.room.notePaid } : {}),
         ...(detail.room.episodes && 'told' in detail.room.episodes ? { episodes: detail.room.episodes } : {}),
         ...(detail.room.topic ? { topic: detail.room.topic } : {}),
         pinned: detail.room.pinned,
@@ -362,6 +364,19 @@ export class RemoteSessionStore extends LocalSessionStore {
       this.write(false);
     }
     return s;
+  }
+  /** 회원의 노트 확정·수정. 비용 확인이 필요하면 ApiError(code: payment_required | insufficient_credits)가 난다 */
+  async saveNote(sessionId: string, note: NonNullable<Session['noteFields']>, confirm: boolean): Promise<{ session: Session | undefined; charged: number; account: { credits: number } }> {
+    const r = await this.call<{ room: RoomDto; charged: number; account: { credits: number } }>('POST', `/v1/rooms/${sessionId}/note`, { action: 'save', note, confirm });
+    const s = this.getSession(sessionId);
+    if (s) {
+      s.note = r.room.note ?? null;
+      s.noteFields = r.room.noteFields ?? null;
+      s.noteConfirmed = !!r.room.noteConfirmed;
+      s.notePaid = !!r.room.notePaid;
+      this.write(false);
+    }
+    return { session: s, charged: r.charged, account: r.account };
   }
 
   /** 연습방에 서버가 저장한 말 한 줄을 사본에 붙인다 */

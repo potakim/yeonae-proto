@@ -51,6 +51,7 @@ export const rooms = pgTable('rooms', {
   /** 연습방 전용 상대 노트 (다른 방·공통 기억과 분리) */
   noteEnc: bytea('note_enc'),
   noteConfirmedAt: at('note_confirmed_at'),
+  notePaidAt: at('note_paid_at'),
   memoEnc: bytea('memo_enc'),
   episodes: jsonb('episodes').notNull().default({}),
   draftEnc: bytea('draft_enc'),

@@ -16,7 +16,7 @@ import type { Db } from '../db/client.js';
 import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings, talismans } from '../db/schema.js';
 import { talismanCreate } from '../../api/talisman.js';
 import { MAX_WISH, talismanOf } from '../../src/data/seohwa/talismans.js';
-import { COMPAT_PRICE, TALISMAN_PRICE, LOGIN_LINES } from '../../src/data/pricing.js';
+import { COMPAT_PRICE, NOTE_CONFIRM_PRICE, NOTE_EDIT_PRICE, TALISMAN_PRICE, LOGIN_LINES } from '../../src/data/pricing.js';
 import { MAX_MEMORY_SUMMARY, MEMORY_TOPICS, memorySummaryOf, memoryTopicOf, type MemoryItem } from '../../src/lib/memory.js';
 import { READING_ASK, READING_KINDS, readingKindOf, type ReadingKind } from '../../src/lib/seohwa/reading.js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
@@ -24,7 +24,7 @@ import { OBANG_COLORS, kstDate, type ObangStatus } from '../../src/lib/seohwa/ob
 import { concernQuestion, isBranch, seohwaOpening } from '../seohwa/opening.js';
 import { BadRequest, rateLimited, type Env, type HandlerDeps } from '../llm.js';
 import { parseBirth } from '../birth.js';
-import { PRACTICE, PRACTICE_TRIAL, freeAdviceLeft, isPracticeCounselor } from '../../src/data/practice.js';
+import { PRACTICE, PRACTICE_TRIAL, cleanNote, freeAdviceLeft, isPracticeCounselor, noteLine, type NoteFields } from '../../src/data/practice.js';
 import { practiceAdvice, practiceNote, practiceReply, PRACTICE_PROMPT_VERSION } from '../../api/practice.js';
 import { CHARACTER_PROMPTS } from '../persona-v2/data.js';
 import { safetyNote } from '../../src/lib/ai/chat.js';
@@ -92,6 +92,16 @@ export function createV1(options: V1Options) {
     }
   }
 
+  /** 상대 노트: 회원이 저장한 노트는 항목별 JSON, 비로그인 초안은 한 줄이다 */
+  const noteOf = (r: RoomRow): { text: string; fields: NoteFields | null } | null => {
+    if (!r.noteEnc) return null;
+    const raw = open(keyring, r.noteEnc, aad.note(r.id));
+    if (raw.startsWith('{')) {
+      const fields = cleanNote(JSON.parse(raw));
+      if (fields) return { text: noteLine(fields), fields };
+    }
+    return { text: raw, fields: null };
+  };
   const worryOf = (r: RoomRow): WorryState => ({ ...EMPTY_WORRY, ...((r.worry ?? {}) as Partial<WorryState>) });
   const roomDto = (r: RoomRow, withDraft = false) => ({
     id: r.id,
@@ -115,7 +125,7 @@ export function createV1(options: V1Options) {
           handoffOpen: worryOf(r).shown && !worryOf(r).declined && !worryOf(r).accepted,
           practiceOpen: worryOf(r).practice === 'offered',
           // 연습방: 이 방 전용 상대 노트 (본인에게만, 다른 방에는 주지 않는다)
-          ...(r.kind === 'practice' ? { note: r.noteEnc ? open(keyring, r.noteEnc, aad.note(r.id)) : null, noteConfirmed: !!r.noteConfirmedAt } : {}),
+          ...(r.kind === 'practice' ? { note: noteOf(r)?.text ?? null, noteFields: noteOf(r)?.fields ?? null, noteConfirmed: !!r.noteConfirmedAt, notePaid: !!r.notePaidAt } : {}),
         }
       : {}),
   });
@@ -343,7 +353,7 @@ export function createV1(options: V1Options) {
     if ((await practiceUsage(actorId)).advice <= 0) return c.json({ error: '무료 조언을 모두 썼어요. 다음 조언부터는 일반 상담 1턴을 써요. 로그인 뒤에 이어 갈 수 있어요.', code: 'advice_paid' }, 403);
     const { history } = await practiceContext(room);
     if (!history.some((m) => m.role === 'assistant')) return fail(c, 409, '가상 상대의 답을 받은 뒤에 물어볼 수 있어요.', 'no_reply_yet');
-    const out = await practiceAdvice(room.character, CHARACTER_PROMPTS[room.character], open(keyring, room.noteEnc!, aad.note(room.id)), history, env, options.deps);
+    const out = await practiceAdvice(room.character, CHARACTER_PROMPTS[room.character], noteOf(room)!.text, history, env, options.deps);
     if (out instanceof Response) return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
     if (out.category !== 'normal' || !out.advice) return c.json({ error: `조언은 잠깐 멈출게요. ${safetyNote(out.category === 'normal' ? 'crisis' : out.category, 'polite')}`, code: 'safety' }, 409);
     const row = await db.transaction(async (tx) => {
@@ -419,6 +429,30 @@ export function createV1(options: V1Options) {
     } else if (body.action === 'confirm') {
       if (!room.noteEnc) return fail(c, 409, '확인할 초안이 없어요.', 'note_required');
       if (!room.noteConfirmedAt) [room] = await db.update(rooms).set({ noteConfirmedAt: now() }).where(eq(rooms.id, room.id)).returning();
+    } else if (body.action === 'save') {
+      // 회원의 노트 확정·수정 (크레딧 전용): 방별 최초 확정 2크레딧, 이후 실제로 달라진 저장 1건당 1크레딧. 무변경은 무료
+      const account = await accountOf(actorId);
+      if (!account.member) return loginRequired(c, PRACTICE.login);
+      const fields = cleanNote(body.note);
+      if (!fields) return fail(c, 400, '상대 호칭·현재 관계·대화 목적을 적어 주세요.');
+      const before = noteOf(room);
+      const first = !room.notePaidAt;
+      const changed = first || !before?.fields || noteLine(before.fields) !== noteLine(fields);
+      const price = first ? NOTE_CONFIRM_PRICE : changed ? NOTE_EDIT_PRICE : 0;
+      if (price > 0 && (body.confirm !== true || account.credits < price)) return paymentRequired(c, price, account.credits);
+      if (price > 0) {
+        const roomId = room.id;
+        const saved = await db.transaction(async (tx) => {
+          const paid = await tx.update(actorSettings).set({ credits: sql`${actorSettings.credits} - ${price}` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.credits} >= ${price}`)).returning({ id: actorSettings.actorId });
+          if (!paid.length) return null;
+          const t = now();
+          const [row] = await tx.update(rooms).set({ noteEnc: seal(keyring, JSON.stringify(fields), aad.note(roomId)), noteConfirmedAt: t, notePaidAt: sql`coalesce(${rooms.notePaidAt}, ${t})` }).where(eq(rooms.id, roomId)).returning();
+          return row;
+        });
+        if (!saved) return paymentRequired(c, price, (await accountOf(actorId)).credits);
+        room = saved;
+      }
+      return c.json({ room: roomDto(room, true), trial: await practiceUsage(actorId), charged: price, account: await accountOf(actorId) });
     } else return fail(c, 400, 'action 을 확인해 주세요.');
     return c.json({ room: roomDto(room, true), trial: await practiceUsage(actorId) });
   });
@@ -426,13 +460,19 @@ export function createV1(options: V1Options) {
   /** 연습방에서 보낸 말 → 가상 상대의 답 한 번. 정상 저장될 때만 체험 1회를 쓴다 */
   async function practiceTurn(c: Ctx, actorId: string, room: RoomRow, requestId: string, content: string): Promise<Response> {
     if (!room.noteEnc || !room.noteConfirmedAt) return fail(c, 409, '상대 노트 초안을 먼저 확인해 주세요.', 'note_required');
-    // 세 번째 요청은 만들기 전에 막는다. 로그인 뒤에 이어 간다
-    if ((await trialLeft(actorId)) <= 0) return c.json({ error: PRACTICE.login, code: 'login_required', limit: PRACTICE.limit }, 403);
+    const account = await accountOf(actorId);
+    if (account.member) {
+      // 회원: 남은 체험분과 관계없이 다음 가상 답변 전에 노트 최초 확정이 필요하다. 로그인만으로 자동 확정·차감·전송하지 않는다
+      if (!room.notePaidAt) return c.json({ error: '상대 노트를 확정하면 연습을 이어갈 수 있어요.', code: 'note_unpaid', price: NOTE_CONFIRM_PRICE, credits: account.credits }, 402);
+    } else if ((await trialLeft(actorId)) <= 0) {
+      // 비로그인: 세 번째 요청은 만들기 전에 막는다. 로그인 뒤에 이어 간다
+      return c.json({ error: PRACTICE.login, code: 'login_required', limit: PRACTICE.limit }, 403);
+    }
     const attempt = await claim(c, requestId, actorId, room.id);
     if (typeof attempt !== 'number') return attempt;
     try {
       const { situation, history } = await practiceContext(room);
-      const out = await practiceReply(open(keyring, room.noteEnc, aad.note(room.id)), history, content, env, options.deps, situation);
+      const out = await practiceReply(noteOf(room)!.text, history, content, env, options.deps, situation);
       if (out instanceof Response) {
         await finish(requestId, attempt, `practice_${out.status}`);
         return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -452,6 +492,7 @@ export function createV1(options: V1Options) {
         ];
         const inserted = await tx.insert(messages).values(rows).returning();
         await tx.update(rooms).set({ nextSeq: locked.nextSeq + 2, updatedAt: t }).where(eq(rooms.id, room.id));
+        // 정상 가상 답변 수는 회원도 센다 (무료 조언 적립 기준)
         if (safe) {
           await tx.insert(actorSettings).values({ actorId, practiceReplies: 1 }).onConflictDoUpdate({ target: actorSettings.actorId, set: { practiceReplies: sql`${actorSettings.practiceReplies} + 1` } });
         }
