@@ -209,11 +209,11 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
     setBusy('chat');
     setError(null);
     try {
-      const r = await feature?.<{ intent: string; offer: string; reply: string; counted: string | null; charged: number | null; account?: Partial<Account> }>('POST', `/v1/kakao/cases/${lastCase.caseId}/chat`, { content, history, confirm, seohwaShown: list.current.some((m) => m.silwoo?.offer === 'seohwa'), seohwaDeclined: declined('seohwa'), counselorDeclined: declined('counselor') });
+      const r = await feature?.<{ intent: string; offer: string; reply: string; counted: string | null; charged: number | null; clues?: { kind: 'record' | 'guess'; text: string }[]; topics?: string[]; account?: Partial<Account> }>('POST', `/v1/kakao/cases/${lastCase.caseId}/chat`, { content, history, confirm, seohwaShown: list.current.some((m) => m.silwoo?.offer === 'seohwa'), seohwaDeclined: declined('seohwa'), counselorDeclined: declined('counselor') });
       if (!r) throw new Error('서버에 연결되지 않았어요.');
       if (r.account) setAccount(r.account);
       setPay(null);
-      push({ role: 'assistant', content: r.reply, ...(r.intent === 'safety' ? { safety: true } : {}), silwoo: { kind: 'reply', offer: r.offer, counted: r.intent === 'definition' ? 'definition' : r.counted, charged: r.charged ?? 0 } });
+      push({ role: 'assistant', content: r.reply, ...(r.intent === 'safety' ? { safety: true } : {}), silwoo: { kind: 'reply', offer: r.offer, counted: r.intent === 'definition' ? 'definition' : r.counted, charged: r.charged ?? 0, ...(r.clues?.length ? { clues: r.clues } : {}), ...(r.topics?.length ? { topics: r.topics } : {}) } });
     } catch (e) {
       const x = errOf(e);
       if (x.code === 'payment_required' || x.code === 'insufficient_credits') setPay({ price: x.data?.price ?? 1, credits: x.data?.credits ?? 0, content });
@@ -352,6 +352,29 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
                   );
                 })()}
               {m.silwoo?.kind === 'report' && <Report meta={m.silwoo} last={m.silwoo === lastCase && !busy} onAsk={(t) => setInput(t)} onCounsel={() => (setOthers(false), setCounsel(summaryOf()))} onNew={() => void pickStart()} onClose={() => push(fixed('조사 결과는 보관함에 남겨 뒀어요. 대화방을 삭제하면 대화가 지워져요.', 'note'))} />}
+              {/* 짚은 단서: 기록에 있는 것과 추측을 나눠 보인다 (노션 3.3.1) */}
+              {m.silwoo?.kind === 'reply' && !!m.silwoo.clues?.length && (
+                <div className="silwoo-card silwoo-clues" aria-label="짚은 단서">
+                  <strong>짚은 단서</strong>
+                  <ul>
+                    {m.silwoo.clues.map((k) => (
+                      <li key={k.text}>
+                        <span className="haein-tag">{k.kind === 'record' ? '기록' : '추측'}</span> {k.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {/* 다음 대화 주제: 누르면 입력창에 문구만 채운다 */}
+              {m.silwoo?.kind === 'reply' && !!m.silwoo.topics?.length && i === msgs.length - 1 && !busy && (m.silwoo.offer ?? 'none') === 'none' && (
+                <div className="arca-chips" aria-label="다음 대화 주제">
+                  {m.silwoo.topics.map((t) => (
+                    <button key={t} onClick={() => setInput(t)}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
               {m.silwoo?.kind === 'reply' && m.silwoo.counted && <p className="arca-foot">{m.silwoo.counted === 'definition' ? '집계 기준 설명은 무료예요' : m.silwoo.counted === 'explain' ? '이 보고서의 설명 1회를 썼어요' : `${m.silwoo.charged ?? 1}크레딧을 썼어요`}</p>}
               {m.silwoo?.kind === 'reply' && m.silwoo.offer === 'seohwa' && !m.silwoo.offerDone && i === msgs.length - 1 && !busy && (
                 <div className="arca-chips">

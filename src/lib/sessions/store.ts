@@ -67,6 +67,9 @@ export interface SilwooMeta {
   offer?: string;
   offerDone?: boolean;
   counted?: string | null;
+  /** reply: 짚은 단서(기록·추측)와 다음 대화 주제 초안 (노션 진실우 3.3.1) */
+  clues?: { kind: 'record' | 'guess'; text: string }[];
+  topics?: string[];
 }
 export interface HaeinMeta {
   /** greet 첫인사 · test 검사 요청 · result 검사 결과 · ask 내가 보낸 고민 · reply 선생님 답 · pick 설문에서 고른 보기 · skip 설문 건너뛰기 · invite 편지 초대 · note 화면 안내 */

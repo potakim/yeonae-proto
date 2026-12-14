@@ -1642,10 +1642,14 @@ describe('/v1 진실우 탐정: 견적·의뢰·리포트·후속 채팅 (노션
     expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '뭐라고 답장할까요?', confirm: true })).body).toMatchObject({ offer: 'counselor', counted: null });
     expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '뭐라고 답장할까요?', confirm: true, counselorDeclined: true })).body!.offer).toBe('none');
     // 유료 보고서: 기존 결과 설명 1회를 먼저 쓴다
-    setChat({ intent_class: 'record_grounded', remaining_intent: 'none', offer: 'none', reply: '선톡은 고객님이 더 많아요.' });
+    setChat({ intent_class: 'record_grounded', remaining_intent: 'none', offer: 'none', reply: '선톡은 고객님이 더 많아요.', clues: [{ kind: 'record', text: '유효 메시지 1,500개' }, { kind: 'record', text: '11월 4일 감기 안부를 먼저 물음 999회' }, { kind: 'guess', text: '먼저 연락하지 않는 이유는 판단 보류' }], next_topics: ['답장 시간도 궁금해요', '선톡 비율을 다시 설명해 주세요'] });
     const paid = crypto.randomUUID();
     await post('/v1/kakao/cases', { id: paid, stats: stats(1500), confirm: true });
-    expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '선톡 비율을 다시 설명해 주세요' })).body).toMatchObject({ counted: 'explain', charged: 0 });
+    const explained = await post(`/v1/kakao/cases/${paid}/chat`, { content: '선톡 비율을 다시 설명해 주세요' });
+    expect(explained.body).toMatchObject({ counted: 'explain', charged: 0 });
+    // 짚은 단서: 집계값에 없는 숫자가 든 기록 단서는 버린다. 다음 주제에서 방금 보낸 말은 뺀다 (노션 3.3.1)
+    expect(explained.body!.clues).toEqual([{ kind: 'record', text: '유효 메시지 1,500개' }, { kind: 'guess', text: '먼저 연락하지 않는 이유는 판단 보류' }]);
+    expect(explained.body!.topics).toEqual(['답장 시간도 궁금해요']);
     expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '하나 더요' })).status).toBe(402);
     // 위험 신호는 모델 없이 안전 안내
     const m = calls();

@@ -37,6 +37,8 @@ interface Content {
   report: SilwooReportText;
 }
 class NeedPay extends Error {}
+/** 글 안의 숫자들 (천 단위 쉼표 제거). 날짜의 월·일(11/17)도 각각 숫자로 본다 */
+export const numbersOf = (t: string): string[] => (t.replace(/(\d),(\d)/g, '$1$2').match(/\d+(?:\.\d+)?/g) ?? []).map((n) => String(Number(n)));
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e7 ? Math.floor(v) : null);
 const day = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
@@ -268,7 +270,16 @@ export function mountSilwoo(x: SilwooMount): void {
         if (!paid.length) throw new NeedPay();
         return { kind: 'credit' as const, paid: KAKAO_FOLLOW_PRICE };
       });
-      return c.json({ intent, remaining: out.data.remaining_intent, offer, reply, charged: counted.paid, counted: counted.kind, account: await x.accountOf(actorId) });
+      // 짚은 단서: 기록 단서의 숫자는 집계값에 있는 것만 통과시킨다 (없는 숫자가 섞이면 그 단서를 버린다)
+      const known = numbersOf(JSON.stringify(runtime.report_context));
+      const clues = billable
+        ? (Array.isArray(out.data.clues) ? out.data.clues : [])
+            .map((k) => ({ kind: k?.kind === 'guess' ? ('guess' as const) : ('record' as const), text: text(k?.text, 60) }))
+            .filter((k) => k.text && (k.kind === 'guess' || numbersOf(k.text).every((n) => known.includes(n))))
+            .slice(0, 3)
+        : [];
+      const topics = (Array.isArray(out.data.next_topics) ? out.data.next_topics : []).map((t) => text(t, 40)).filter((t) => t && t !== content).slice(0, 2);
+      return c.json({ intent, remaining: out.data.remaining_intent, offer, reply, clues, topics, charged: counted.paid, counted: counted.kind, account: await x.accountOf(actorId) });
     } catch (e) {
       if (e instanceof NeedPay) return x.paymentRequired(c, KAKAO_FOLLOW_PRICE, (await x.accountOf(actorId)).credits);
       throw e;

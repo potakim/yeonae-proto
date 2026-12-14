@@ -7,7 +7,7 @@
 import prompt from '../knowledge/silwoo/system_prompt_v4.json' with { type: 'json' };
 import { GAP_HOURS, MIN_REPLY_SAMPLES, MIN_STARTS, SILWOO_POLICY_VERSION, comparableOf, pctOf, type SilwooStats } from '../../src/lib/kakao/silwoo.js';
 
-export const SILWOO_PROMPT_VERSION = 'silwoo-notion-v4+app-2026-12-14.4';
+export const SILWOO_PROMPT_VERSION = 'silwoo-notion-v4+app-2026-12-14.5';
 
 const CONTRACT = `
 
@@ -24,7 +24,9 @@ const CONTRACT = `
 - phase 가 "FOLLOWUP_CHAT" 이면 JSON 객체 하나만 출력한다:
   {"intent_class": "record_grounded" | "abstract_beyond_record" | "mixed" | "action_advice" | "safety" | "unknown", "remaining_intent": "abstract_beyond_record" | "action_advice" | "none", "offer": "none" | "seohwa" | "counselor", "safety_type": "none" | "self_harm" | "harm_others" | "violence" | "other", "reply": "2~5문장, 공백 포함 400자 이내"}
   · offer 는 chat.seohwa_offer_allowed 가 true 이고 아직 보이지 않았고 거절하지 않았을 때만 "seohwa", 행동 결정·답장 연습을 원하고 chat.counselor_offer_declined 가 false 일 때만 "counselor". 기록만 묻는 질문에는 "none". 선택지 버튼은 화면이 붙이므로 reply 에 버튼 이름을 쓰지 않는다. 두 사람은 '고객님'과 '상대방'으로 부른다.
-  · intent_class 가 "safety" 이면 추리·통계·추천을 멈추고 offer 는 "none".`;
+  · intent_class 가 "safety" 이면 추리·통계·추천을 멈추고 offer 는 "none".
+  · 기록에 근거해 답했으면(record_grounded·mixed) clues 에 이번 답에서 짚은 단서를 2~3개 넣는다: {"kind": "record", "text": "..."} 는 report_context 에 있는 숫자를 분모와 함께 그대로 옮긴 것(예: "선톡 고객님 37회 · 상대방 23회"), {"kind": "guess", "text": "..."} 는 기록으로 확인하지 못해 판단을 미룬 것(예: "먼저 연락하지 않는 이유는 판단 보류"). 각 40자 이내. 기간 비교를 말했으면 두 구간과 변화를 record 로 쓴다(예: "직전 11/17~11/23 · 선톡 7/14", "최근 11/24~11/30 · 선톡 0/14"). report_context 에 없는 숫자·날짜·장면은 쓰지 않는다. 그 밖의 답이면 빈 배열.
+  · next_topics 에는 이어서 물어볼 만한 말을 고객님 말투로 최대 2개(각 25자 이내) 넣는다. 지금 가진 집계값으로 답할 수 있는 것만 쓰고, 방금 답한 것과 같은 질문은 넣지 않는다. 없으면 빈 배열.`;
 
 export const SILWOO_SYSTEM = `${prompt.text}${CONTRACT}`;
 
@@ -55,13 +57,15 @@ export interface SilwooReportText {
 export const silwooChatSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['intent_class', 'remaining_intent', 'offer', 'safety_type', 'reply'],
+  required: ['intent_class', 'remaining_intent', 'offer', 'safety_type', 'reply', 'clues', 'next_topics'],
   properties: {
     intent_class: { type: 'string', enum: ['record_grounded', 'abstract_beyond_record', 'mixed', 'action_advice', 'safety', 'unknown'] },
     remaining_intent: { type: 'string', enum: ['abstract_beyond_record', 'action_advice', 'none'] },
     offer: { type: 'string', enum: ['none', 'seohwa', 'counselor'] },
     safety_type: { type: 'string', enum: ['none', 'self_harm', 'harm_others', 'violence', 'other'] },
     reply: { type: 'string' },
+    clues: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'text'], properties: { kind: { type: 'string', enum: ['record', 'guess'] }, text: { type: 'string' } } } },
+    next_topics: { type: 'array', items: { type: 'string' } },
   },
 } as const;
 export interface SilwooChatOut {
@@ -70,6 +74,10 @@ export interface SilwooChatOut {
   offer: 'none' | 'seohwa' | 'counselor';
   safety_type?: string;
   reply: string;
+  /** 짚은 단서 (노션 3.3.1): 기록에 있는 것과 추측을 나눈다 */
+  clues?: { kind?: string; text?: string }[];
+  /** 다음 대화 주제 초안 */
+  next_topics?: string[];
 }
 
 /** report_context: 지표마다 값·분모·표시 기준을 함께 넣는다 (자료 부족이면 그 이유) */
