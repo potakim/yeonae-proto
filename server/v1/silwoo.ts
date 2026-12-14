@@ -162,7 +162,7 @@ export function mountSilwoo(x: SilwooMount): void {
     const call = resolveCaller(env, x.deps?.callModel);
     if (call instanceof Response) return new Response(call.body, { status: call.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
     const runtime = { phase: 'REPORT_READY', auth: { logged_in: true }, quote: { verified: true, tier: q.tier, tier_price_credits: q.price, benefit_type: q.benefit, benefit_credits_applied: q.benefitApplied, final_charge_credits: q.charge }, incoming_handoff: { user_approved_question: question }, report_context: reportContext(body.id, stats, question), chat: { first_explanation_included: true } };
-    const out = await callJson<SilwooReportText & { safety_type?: string }>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: SILWOO_SYSTEM, user: `<runtime_context>\n${JSON.stringify(runtime)}\n</runtime_context>\n\n(앱) 리포트의 글 부분을 써 주세요.`, schema: silwooReportSchema, maxTokens: 1400 }, 'silwoo-report');
+    const out = await callJson<SilwooReportText & { safety_type?: string }>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: SILWOO_SYSTEM, user: `<runtime_context>\n${JSON.stringify(runtime)}\n</runtime_context>\n\n(앱) 리포트의 글 부분을 써 주세요.`, schema: silwooReportSchema, maxTokens: 3000 }, 'silwoo-report');
     const failed = () => c.json({ error: '조사를 마치지 못했어요. 무료분과 크레딧은 쓰지 않았어요. 다시 의뢰해 주세요.', code: 'report_failed' }, 502);
     if (out instanceof Response) return failed();
     const report: SilwooReportText = {
@@ -244,7 +244,7 @@ export function mountSilwoo(x: SilwooMount): void {
     };
     const call = resolveCaller(env, x.deps?.callModel);
     if (call instanceof Response) return new Response(call.body, { status: call.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
-    const out = await callJson<SilwooChatOut>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: SILWOO_SYSTEM, history: turns, user: `<runtime_context>\n${JSON.stringify(runtime)}\n</runtime_context>\n\n<user_input>\n${content}\n</user_input>`, schema: silwooChatSchema, maxTokens: 900 }, 'silwoo-chat');
+    const out = await callJson<SilwooChatOut>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: SILWOO_SYSTEM, history: turns, user: `<runtime_context>\n${JSON.stringify(runtime)}\n</runtime_context>\n\n<user_input>\n${content}\n</user_input>`, schema: silwooChatSchema, maxTokens: 1500 }, 'silwoo-chat');
     const reply = out instanceof Response ? '' : text(out.data.reply, 520);
     if (out instanceof Response || !reply) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
     const intent = out.data.intent_class;

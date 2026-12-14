@@ -7,7 +7,7 @@
 import prompt from '../knowledge/silwoo/system_prompt_v4.json' with { type: 'json' };
 import { GAP_HOURS, MIN_REPLY_SAMPLES, MIN_STARTS, SILWOO_POLICY_VERSION, comparableOf, pctOf, type SilwooStats } from '../../src/lib/kakao/silwoo.js';
 
-export const SILWOO_PROMPT_VERSION = 'silwoo-notion-v4+app-2026-12-14.3';
+export const SILWOO_PROMPT_VERSION = 'silwoo-notion-v4+app-2026-12-14.4';
 
 const CONTRACT = `
 
@@ -20,7 +20,7 @@ const CONTRACT = `
   · 두 사람은 언제나 '고객님'과 '상대방'으로 부른다 ('상대'로 줄이지 않는다).
   · questions 는 지금 가진 집계값(선톡 횟수, 대화량, 답장 시간 중앙값, 물음표 메시지 수, 끝난 대화의 마지막 메시지 수)만으로 답할 수 있는 질문으로, 고객님이 진실우에게 묻는 말투로 쓴다 (예: "상대방 답장이 늦은 편인가요?"). 특정 날짜·상황·대화 내용을 묻는 질문은 쓰지 않는다.
   · 집계값끼리 합계가 맞지 않는 것 같아도 그 차이나 집계 방식의 한계를 언급하지 않는다 (센 기준이 서로 다르다). unknown 에는 마음·이유·기간 밖의 일처럼 기록으로 알 수 없는 것만 쓴다.
-- report_context.comparison_verified 가 true 이면 comparison_periods 의 두 구간(최근 7일과 직전 7일)을 같은 지표끼리만 견줄 수 있다. 숫자와 건수를 함께 말하고, 늘었다·줄었다는 숫자의 차이로만 말한다 (마음이 변했다고 풀지 않는다). false 이면 기간에 따른 변화를 말하지 않고, 두 구간의 표본이 부족해 비교하지 않았다고만 한다.
+- report_context.comparison_verified 가 true 이면 comparison_periods 의 두 구간(최근 7일과 직전 7일)을 같은 지표끼리만 견줄 수 있다. 숫자와 건수를 함께 말하고, 늘었다·줄었다는 숫자의 차이로만 말한다 (마음이 변했다고 풀지 않는다). false 이면 기간에 따른 변화를 말하지 않고, 두 구간의 표본이 부족해 비교하지 않았다고만 한다. 리포트(REPORT_READY)에서는 기간 비교를 insight 나 alternative 중 한 곳에 한 문장으로만 쓰고, 두 구간의 숫자를 전부 나열하지 않는다. 리포트의 모든 값은 정해진 글자 수를 지킨다.
 - phase 가 "FOLLOWUP_CHAT" 이면 JSON 객체 하나만 출력한다:
   {"intent_class": "record_grounded" | "abstract_beyond_record" | "mixed" | "action_advice" | "safety" | "unknown", "remaining_intent": "abstract_beyond_record" | "action_advice" | "none", "offer": "none" | "seohwa" | "counselor", "safety_type": "none" | "self_harm" | "harm_others" | "violence" | "other", "reply": "2~5문장, 공백 포함 400자 이내"}
   · offer 는 chat.seohwa_offer_allowed 가 true 이고 아직 보이지 않았고 거절하지 않았을 때만 "seohwa", 행동 결정·답장 연습을 원하고 chat.counselor_offer_declined 가 false 일 때만 "counselor". 기록만 묻는 질문에는 "none". 선택지 버튼은 화면이 붙이므로 reply 에 버튼 이름을 쓰지 않는다. 두 사람은 '고객님'과 '상대방'으로 부른다.
