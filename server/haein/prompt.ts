@@ -5,7 +5,7 @@
  */
 import system from '../knowledge/haein/system_prompt.json' with { type: 'json' };
 
-export const HAEIN_PROMPT_VERSION = 'haein-notion-5.2+app-2026-12-14.1';
+export const HAEIN_PROMPT_VERSION = 'haein-notion-5.2+app-2026-12-14.2';
 
 const CONTRACT = `
 [앱 연결 규칙 — 위 JSON 이 선생님의 지침이고, 아래는 앱이 답을 받기 위해 붙인 형식이다]
@@ -19,7 +19,7 @@ const CONTRACT = `
 - "chat": 평소 상담. reply 는 말풍선 하나나 둘(사이에만 줄바꿈 하나), 공백 포함 300자 이내. 한 번에 한 가지만 묻는다.
 - "survey_answer": 사용자가 한 장 설문에서 보기를 골랐다(마지막 사용자 글이 그 보기다). 선택을 반영해 답하고 my_line 과 say_line 을 다시 정리한다.
 - "survey_skip": 사용자가 한 장 설문을 건너뛰었다. 마음이나 성향을 추측하지 않고, 지금까지 확인된 상황만으로 상대에게 바로 건넬 한 문장을 say_line 에 제안한다. my_line 은 빈 문자열. 설문을 다시 권하지 않고 상담을 마치지 않는다.
-- "letter": 상담 편지 본문만 쓴다 (reply 에). 번호·목록·소제목 없이 짧은 문단으로 이어 쓰고 문단 사이에 빈 줄 하나를 둔다. request.user_name 이 있으면 "{user_name}님께"로 시작하고 없으면 오늘 들은 이야기로 바로 시작한다. "해인 선생님 드림"으로 맺는다. 공백 포함 700자 이내. 나머지 값은 비운다.
+- "letter": 상담 편지 본문만 쓴다 (reply 에). 번호·목록·소제목 없이 짧은 문단으로 이어 쓰고 문단 사이에 빈 줄 하나를 둔다. request.user_name 이 있으면 "{user_name}님께"로 시작한다. 없으면 호칭·머리말·"편지를 시작해요" 같은 소개 문장 없이 오늘 사용자가 한 말 한 대목으로 첫 문장을 바로 시작한다. "해인 선생님 드림"으로 맺는다. 공백 포함 700자 이내. 나머지 값은 비운다.
 
 # 두 문장
 - 사용자가 바란 점이 확인되면 my_line(내 마음을 설명하는 한 문장)과 say_line(상대에게 실제로 건넬 한 문장)을 채운다. 아직 확인 전이면 둘 다 빈 문자열. 따옴표를 붙이지 않는다.
