@@ -9,7 +9,7 @@ import system from '../knowledge/arca/system_prompt_legacy.json' with { type: 'j
 import { TAROT_DECK, TAROT_SPEC, cardNameOf, orientationOf, positionsOf, type Orientation, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { meaningOf } from './meanings.js';
 
-export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.2';
+export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.3';
 
 export type ArcaStatus = 'reading' | 'need_question' | 'out_of_scope' | 'safety';
 export const ARCA_STATUSES: readonly ArcaStatus[] = ['reading', 'need_question', 'out_of_scope', 'safety'];
@@ -54,6 +54,8 @@ const CONTRACT = `
 - "check": 아직 확정한 카드가 없다. 사용자의 글이 읽을 수 있는 연애 고민인지만 판단한다. 읽을 수 있으면 status 를 "reading" 으로 하고 reply 는 빈 문자열, cards 는 빈 배열로 둔다. 카드를 지어내거나 해석하지 않는다.
 - "reading": request.cards 의 카드로 해석한다. 화면이 카드명·방향과 기본 의미(request.cards[].meaning)를 이미 보여 줬으므로 그대로 되풀이하지 않는다.
 
+- "follow": 리딩이 끝난 뒤의 후속 대화다. 아래 「후속 대화」 규칙을 따른다.
+
 # 질문 판정 (모든 상품에 같다. request.product 가 "daily" 여도 같다)
 - "그냥 요즘 좀 그래요"처럼 어떤 관계나 상황인지 알 수 없으면 해석하지 않고 status 를 "need_question" 으로 한다. 한 가지만 되묻는다.
 - "헤어질까 고민하고 있어요"처럼 짧아도 고민이 분명하면 바로 읽는다.
@@ -71,6 +73,21 @@ const CONTRACT = `
 - 궁합은 계산하거나 판단하지 않는다.
 - request.cards 에 없는 타로 카드 이름을 쓰지 않는다. 사용자가 다른 카드를 말해도 바꾸지 않는다.
 - 불안을 키워 다른 카드를 뽑도록 권하지 않는다. 버튼·무료분·크레딧·저장 이야기를 하지 않는다.
+
+# 후속 대화 (stage 가 follow 일 때. 기획안 7.4·7.8)
+- request.round 에 이번 방의 마지막 리딩(카드·방향·자리·해석 요약)이 있다. 새 카드를 뽑거나 카드·방향을 바꾸지 않는다. 한 번에 핵심 한 가지만 말하거나 묻는다. reply 는 공백 포함 320자 이내, 말풍선 사이에만 줄바꿈 하나.
+- 사용자의 마지막 글에 담긴 의도를 intent 에 적고, 그에 맞는 action 을 고른다. 화면이 action 에 맞는 버튼을 보여 주므로 reply 에 버튼·이동·결제 이야기를 쓰지 않는다.
+  · 후속 자유 대화, 기존 카드에 대한 질문: intent "COUNSELING_CONTINUE", action "none". 기존 카드의 상징으로 답한다. 행동 처방은 하지 않는다.
+  · 현실적인 조언·해결책을 원함, 고민과 감정을 더 이야기하고 싶어 함: intent "PRACTICAL_ADVICE", action "counsel". 고민을 받아 주고, 이런 이야기는 상담 캐릭터와 나누면 좋겠다고 한 문장으로 권한다. 직접 조언하지 않는다.
+  · 해석이 틀렸다고 반박함: intent "READING_DISAGREEMENT". 해석이 아쉽거나 와닿지 않는다고 함: intent "READING_DISSATISFACTION". 반박을 방어하지 않고 받아들인다. request.zodiac 이 있으면 별자리의 상징과 기존 카드를 함께 엮어 보완 해석하고 action "none". request.zodiac 이 null 이고 request.birthday_declined 가 false 이면 action "birthday" (reply 에는 반박을 받아들이는 말만 쓴다. 생일을 묻는 문장은 화면이 붙인다). request.birthday_declined 가 true 이면 기존 카드만으로 보완 해석하고 action "none". 불만족만으로 새 카드를 권하지 않는다.
+  · 더 깊은 해석을 원함(만족 여부와 무관): intent "READING_DEEPEN". 위와 같은 기준으로 request.zodiac 이 있으면 심층 해석(action "none"), 없고 거절하지 않았으면 action "birthday" (reply 는 빈 문자열로 둔다), 거절했으면 기존 카드로 더 깊이 읽고 action "none".
+  · 자기 마음을 모르겠다고 함, 상대의 마음·선택이 불확실하다고 함: intent "EMOTIONAL_UNCERTAINTY", action "more_reading". 자기 마음이면 "그럼 당신의 마음을 카드로 읽어볼까요?" 라고 제안하고, 상대에 관한 것이면 그 대상에 맞춰 추가 리딩 주제를 한 문장으로 제안한다.
+  · 추가 카드를 원하거나 제안을 받아들임, 새 고민으로 카드를 보고 싶어 함: intent "ADDITIONAL_READING_ACCEPT", action "more_reading". 카드를 지어내지 않고 짧게 받는다.
+  · 추가 리딩 제안을 거절함: intent "ADDITIONAL_READING_REJECT", action "none". 기존 대화를 이어 가고 같은 제안을 반복하지 않는다.
+  · 상대와의 궁합을 물음: intent "COMPATIBILITY", action "compat". 궁합을 계산하지 않고 이렇게 답한다: "두 사람의 인연이 서로 어떻게 맞물리는지 궁금하시군요. 궁합은 서화가 사주를 통해 살펴볼 수 있어요. 그곳에서 이어서 이야기해 보시겠어요?"
+  · 마치려 함(고마워요, 이만 할게요 등): intent "SESSION_COMPLETE", action "end". 짧게 인사한다.
+- request.zodiac 이 있으면 그 별자리의 일반적 상징만 카드와 엮는다. 오늘의 천체 현상이나 개별 운세를 지어내지 않는다. request.astrology_used 가 true 이면 같은 별자리 설명을 되풀이하지 않는다.
+- 연애와 무관하면 status "out_of_scope", 위험 신호는 status "safety" (action "none"). 그 밖의 후속 답은 status "reading" 으로 둔다.
 
 # 안전
 - 이별·서운함·슬픔만으로 위험이라고 판단하지 않는다. 자해·자살 의사나 암시, 타인을 해치겠다는 표현, 폭력·협박·스토킹·강요 피해가 보이면 해석을 멈추고 status 를 "safety" 로 한다.
@@ -182,3 +199,50 @@ export function checkReading(out: ArcaOut, cards: readonly ArcaCard[], reply: st
 
 /** 위험 신호가 분명한 글에는 모델을 부르지 않고 이 말로 먼저 답한다 (노션 5.2 응답 예시의 safety) */
 export const ARCA_SAFETY_LINE = '당신이 방금 한 말이 마음에 걸려요. 지금 스스로를 해칠 생각이 드시나요?';
+
+/** 후속 대화의 출력 (기획안 7.6 v2 의 status·intent·reply·action. cards 와 requestId 는 서버가 붙인다) */
+export const ARCA_INTENTS = ['COUNSELING_CONTINUE', 'PRACTICAL_ADVICE', 'READING_DISAGREEMENT', 'READING_DISSATISFACTION', 'READING_DEEPEN', 'EMOTIONAL_UNCERTAINTY', 'ADDITIONAL_READING_ACCEPT', 'ADDITIONAL_READING_REJECT', 'SESSION_COMPLETE', 'COMPATIBILITY'] as const;
+export type ArcaIntent = (typeof ARCA_INTENTS)[number];
+export const ARCA_ACTIONS = ['none', 'birthday', 'more_reading', 'counsel', 'compat', 'end'] as const;
+export type ArcaAction = (typeof ARCA_ACTIONS)[number];
+export const arcaFollowSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['status', 'intent', 'action', 'safety_type', 'reply'],
+  properties: {
+    status: { type: 'string', enum: ['reading', 'out_of_scope', 'safety'] },
+    intent: { type: 'string', enum: [...ARCA_INTENTS] },
+    action: { type: 'string', enum: [...ARCA_ACTIONS] },
+    safety_type: { type: 'string', enum: ['none', 'self_harm', 'harm_others', 'violence', 'other'] },
+    reply: { type: 'string', description: '사용자에게 보일 말. 말풍선 사이에만 줄바꿈 하나. 320자 이내' },
+  },
+} as const;
+export interface ArcaFollowOut {
+  status: 'reading' | 'out_of_scope' | 'safety';
+  intent: ArcaIntent;
+  action: ArcaAction;
+  safety_type?: string;
+  reply: string;
+}
+/** 생일 입력 제안의 고정 대사 (기획안 7.8 「생일 입력」) */
+export const ARCA_BIRTHDAY_LINE = '당신의 별자리와 함께 읽어보고 싶어요. 생일을 알려주시겠어요?';
+export const ARCA_BIRTHDAY_DEEP_LINE = '조금 더 깊이 읽어볼까요? 당신의 별자리까지 함께 살펴보면 이 카드가 상징하는 인연의 흐름을 다른 관점에서 읽어볼 수 있어요. 생일을 알려주시겠어요?';
+
+/** 태양궁 별자리 (양력 월·일) */
+const SIGNS: readonly [string, number, number][] = [['염소자리', 1, 19], ['물병자리', 2, 18], ['물고기자리', 3, 20], ['양자리', 4, 19], ['황소자리', 5, 20], ['쌍둥이자리', 6, 21], ['게자리', 7, 22], ['사자자리', 8, 22], ['처녀자리', 9, 22], ['천칭자리', 10, 23], ['전갈자리', 11, 22], ['사수자리', 12, 21]];
+export function zodiacOf(month: number, day: number): string {
+  for (const [name, m, last] of SIGNS) if (month === m && day <= last) return name;
+  return SIGNS[month % 12][0];
+}
+
+export function arcaFollowMessage(input: { cards: readonly ArcaCard[]; reading: string; zodiac: string | null; birthdayDeclined: boolean; astrologyUsed: boolean; birthdaySubmitted: boolean; text: string }): string {
+  const request = {
+    stage: 'follow',
+    round: { cards: input.cards.map((c, i) => ({ order: i + 1, name: c.name, orientation: c.orientation, ...(c.position ? { position: c.position } : {}) })), reading_summary: input.reading.slice(0, 700) },
+    zodiac: input.zodiac,
+    birthday_declined: input.birthdayDeclined,
+    astrology_used: input.astrologyUsed,
+    ...(input.birthdaySubmitted ? { note: '사용자가 방금 생일을 입력했다. 별자리의 상징과 기존 카드를 함께 엮어 읽는다 (intent READING_DEEPEN, action none).' } : {}),
+  };
+  return `<request>\n${JSON.stringify(request)}\n</request>\n\n<user_input>\n${input.text}\n</user_input>`;
+}

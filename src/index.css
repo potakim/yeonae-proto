@@ -4748,3 +4748,21 @@ button.chart-cell {
   margin-top: 8px;
   align-self: flex-start;
 }
+.arca-rec {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+}
+.arca-rec div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.arca-rec span {
+  font-size: 12px;
+  color: var(--text-3);
+}

@@ -6,10 +6,27 @@ import { calculateSaju, type SajuInput } from '../lib/saju';
  * 생년월일과 양력·음력만 고친다. 출생 시각·성별 등 고치지 않은 정보는 그대로 둔다.
  * 취소하거나 날짜가 잘못됐으면 기존 값을 유지한다. 저장만으로 질문을 보내거나 풀이를 실행하지 않는다.
  */
-export default function BirthDateSheet({ value, onSave, onClose }: { value: SajuInput; onSave: (next: SajuInput) => void; onClose: () => void }) {
-  const [year, setYear] = useState(String(value.year));
-  const [month, setMonth] = useState(String(value.month));
-  const [day, setDay] = useState(String(value.day));
+export default function BirthDateSheet({
+  value,
+  onSave,
+  onClose,
+  title = '생년월일 변경',
+  hint = '태어난 시간과 성별은 그대로 둬요. 저장하면 다음 풀이부터 바뀐 날짜로 봐요.',
+  action = '저장',
+  cancel = '취소',
+}: {
+  value: SajuInput;
+  onSave: (next: SajuInput) => void;
+  onClose: () => void;
+  /** 아르카의 생일 입력은 같은 레이아웃에 제목·안내·버튼 문구만 바꿔 쓴다 (노션 아르카 7.8) */
+  title?: string;
+  hint?: string;
+  action?: string;
+  cancel?: string;
+}) {
+  const [year, setYear] = useState(value.year ? String(value.year) : '');
+  const [month, setMonth] = useState(value.month ? String(value.month) : '');
+  const [day, setDay] = useState(value.day ? String(value.day) : '');
   const [isLunar, setIsLunar] = useState(value.isLunar);
   const [isLeapMonth, setIsLeapMonth] = useState(value.isLeapMonth);
   const [error, setError] = useState<string | null>(null);
@@ -26,9 +43,9 @@ export default function BirthDateSheet({ value, onSave, onClose }: { value: Saju
   };
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="생년월일 변경" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
-        <h3>생년월일 변경</h3>
+        <h3>{title}</h3>
         <div className="form">
           <div className="field">
             <label>달력</label>
@@ -65,14 +82,14 @@ export default function BirthDateSheet({ value, onSave, onClose }: { value: Saju
             </div>
           </div>
         </div>
-        <p className="hint">태어난 시간과 성별은 그대로 둬요. 저장하면 다음 풀이부터 바뀐 날짜로 봐요.</p>
+        <p className="hint">{hint}</p>
         {error && <p className="error">{error}</p>}
         <div className="memory-actions">
           <button className="btn-primary" onClick={save}>
-            저장
+            {action}
           </button>
           <button className="btn-text" onClick={onClose}>
-            취소
+            {cancel}
           </button>
         </div>
       </div>

@@ -27,3 +27,10 @@ export const ARCA_SCOPE_EXAMPLES = ['연락이 뜸해진 그 사람, 어떤 마�
 
 /** 상품 이름 (임시: 노션은 '오늘의 연애운', '자유 질문', '3장 리딩', '5장 리딩'으로 부른다) */
 export const ARCA_PRODUCT_LABEL = { daily: '오늘의 연애운', question: '자유 질문', three: '3장 리딩', five: '5장 리딩', extend: '같은 질문 3장으로 확장' } as const;
+
+/** 생일 입력 창 (노션 7.8: 서화와 같은 레이아웃, 생년월일과 양력·음력만). 제목·안내·버튼 문구는 (임시) */
+export const ARCA_BIRTH = { title: '생일 알려주기', hint: '별자리를 보려고 생년월일과 양력·음력만 받아요. 태어난 시간과 성별은 묻지 않아요. 이 대화에서만 써요.', action: '알려주기', cancel: '괜찮아요', open: '생일 입력하기', decline: '괜찮아요', declined: '괜찮아요. 카드만으로 읽어 주세요.' } as const;
+/** 노션 2.2 「이 고민으로 상담하기」「상담사 추천」 */
+export const ARCA_COUNSEL = { open: '이 고민으로 상담하기', primary: '소영과 보낼 말 정하기', others: '다른 캐릭터와 대화하기', recommended: 'soeun' } as const;
+/** 서화로 이어가기 버튼과 기본 초안 (임시) */
+export const ARCA_COMPAT = { open: '서화에게 이어서 물어보기', send: '서화에게 보내기', draft: '그 사람과의 궁합이 궁금해요.' } as const;

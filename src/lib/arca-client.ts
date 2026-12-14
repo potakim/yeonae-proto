@@ -54,3 +54,19 @@ export const arcaCreate = (store: SessionStore, body: { id: string; roomRef: str
   call<{ round: ArcaRound }>(store, 'POST', '/v1/tarot/rounds', body).then((r) => r.round);
 export const arcaReveal = (store: SessionStore, id: string) => call<{ round: ArcaRound }>(store, 'POST', `/v1/tarot/rounds/${id}/reveal`).then((r) => r.round);
 export const arcaRead = (store: SessionStore, id: string, body: { question?: string; confirm?: boolean } = {}) => call<ArcaReadResult>(store, 'POST', `/v1/tarot/rounds/${id}/read`, body);
+
+export interface ArcaChatResult {
+  status: 'reading' | 'out_of_scope' | 'safety';
+  intent: string | null;
+  action: 'none' | 'birthday' | 'more_reading' | 'counsel' | 'compat' | 'end';
+  reply: string;
+  zodiac?: string | null;
+  charged: number | null;
+  counted: 'explain' | 'free' | 'credit' | null;
+  account?: Partial<Account>;
+  follow: { freeLeft: number };
+}
+export const arcaChat = (
+  store: SessionStore,
+  body: { roundId: string; requestId: string; content: string; history: { role: 'user' | 'assistant'; content: string }[]; birth?: object; birthSubmitted?: boolean; birthdayDeclined?: boolean; astrologyUsed?: boolean; confirm?: boolean },
+) => call<ArcaChatResult>(store, 'POST', '/v1/tarot/chat', body);

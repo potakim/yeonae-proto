@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import ArcaCounselSheet from '../components/ArcaCounselSheet';
 import ArcaGate from '../components/ArcaGate';
+import BirthDateSheet from '../components/BirthDateSheet';
 import ArcaPick from '../components/ArcaPick';
 import { Avatar } from '../components/CharacterRow';
 import MemorySheet from '../components/MemorySheet';
@@ -7,15 +9,17 @@ import { CrystalBall, TarotCardView } from '../components/Tarot';
 import type { Character } from '../data/characters';
 import { LOGIN_LINES } from '../data/pricing';
 import { TAROT_MAX_QUESTION, cardImage, type TarotProduct } from '../data/tarot/cards';
+import { ARCA_BIRTH, ARCA_COMPAT, ARCA_COUNSEL } from '../data/tarot/lines';
+import { defaultBirth } from '../lib/birth-defaults';
 import { ARCA_ASK, ARCA_CLOSE_NOTE, ARCA_FAILED, ARCA_FAILED_NOTE, ARCA_GREETING, ARCA_GREETING_MEMBER, ARCA_PRODUCT_LABEL, ARCA_RETRY, ARCA_SCOPE_EXAMPLES, ARCA_SUBTITLE } from '../data/tarot/lines';
 import { strongCrisis } from '../lib/ai/chat';
-import { arcaCheck, arcaCreate, arcaRead, arcaReveal, arcaState, type ArcaRound, type ArcaState } from '../lib/arca-client';
+import { arcaChat, arcaCheck, arcaCreate, arcaRead, arcaReveal, arcaState, type ArcaRound, type ArcaState } from '../lib/arca-client';
 import { getAccount, requestLogin, setAccount, useAccount } from '../lib/auth-client';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type ArcaCardView, type Session, type StoredMsg } from '../lib/sessions/store';
 import { claimMemorySheet, setMemory } from '../lib/settings-client';
 
-type Pay = { price: number; credits: number } & ({ kind: 'create'; product: TarotProduct; originId?: string } | { kind: 'read'; roundId: string });
+type Pay = { price: number; credits: number } & ({ kind: 'create'; product: TarotProduct; originId?: string } | { kind: 'read'; roundId: string } | { kind: 'chat'; content: string; requestId: string; birthSubmitted: boolean });
 const WHO = '타로마스터 아르카';
 const fixed = (content: string, kind: 'greet' | 'ask' | 'close', roundId?: string): StoredMsg => ({ role: 'assistant', content, fixed: true, arca: { kind, ...(roundId ? { roundId } : {}) } });
 const errOf = (e: unknown) => e as { code?: string | null; message?: string; data?: { price?: number; credits?: number } };
@@ -30,7 +34,24 @@ function findLast<T>(list: readonly T[], ok: (x: T) => boolean): T | undefined {
  * → 카드 선택·확정 → 서버 추첨·공개·기본 의미 → 접수한 질문이 있으면 바로 리딩, 없으면 고민을 묻는다.
  * 로그인 회원은 인사 뒤에 상품부터 고른다. 카드는 서버가 뽑고, 화면은 회차 ID 와 공개된 카드만 가진다.
  */
-export default function ArcaPage({ character, session, onHome }: { character: Character; session: Session; onHome: () => void }) {
+export default function ArcaPage({
+  character,
+  session,
+  onHome,
+  starter,
+  onCounsel,
+  onCompat,
+}: {
+  character: Character;
+  session: Session;
+  onHome: () => void;
+  /** 다른 상담사가 넘겨 준 고민 (사용자가 확인한 문장). 입장 연출 없이 첫 질문으로 접수한다 */
+  starter?: string | null;
+  /** 고른 상담사의 새 대화방 입력창에 초안을 채워 연다 (보내는 것은 사용자가 한다) */
+  onCounsel: (characterId: string, text: string) => void;
+  /** 확인한 문장을 서화의 새 상담 첫 메시지로 보낸다 */
+  onCompat: (text: string) => void;
+}) {
   const store = useSessionStore();
   const account = useAccount();
   const [msgs, setMsgs] = useState<StoredMsg[]>(session.messages);
@@ -43,7 +64,10 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
   };
   const [state, setState] = useState<ArcaState | null>(null);
   const [picking, setPicking] = useState<ArcaRound | null>(null);
-  const [loading, setLoading] = useState<'check' | 'read' | 'round' | null>(null);
+  const [loading, setLoading] = useState<'check' | 'read' | 'round' | 'chat' | null>(null);
+  const [birthOpen, setBirthOpen] = useState(false);
+  const [counselOpen, setCounselOpen] = useState(false);
+  const [compatDraft, setCompatDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [pay, setPay] = useState<Pay | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +121,9 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
   const busy = !!loading || !!picking;
   // 열린 회차가 있는데 해석이 오지 않았다 (실패했거나 도중에 나갔다) → 같은 카드로 다시 읽는다
   const needsRead = !!openRoundId && !busy && (failed === openRoundId || last?.role === 'user' || last?.arca?.kind === 'reveal');
-  const afterReading = last?.arca?.kind === 'reading';
+  const lastAction = last?.role === 'assistant' && last.arca?.kind === 'follow' ? last.arca.action : null;
+  // 결과 아래의 다음 행동: 리딩 직후, 또는 아르카가 추가 리딩을 제안했을 때
+  const afterReading = last?.arca?.kind === 'reading' || lastAction === 'more_reading';
   const showChooser = account.member && !busy && !openRoundId && !safetyHold && !closed && (preReady || (preParts.length === 0 && last?.arca?.kind === 'greet' && !guestEntry));
   // 로그인 회원은 인사 뒤에 상품부터 고르므로 그때는 입력창이 없다. 비로그인 입장·초안이 있는 입장·카드 공개 뒤·이미 말을 보낸 방에서는 입력창을 둔다
   const showInput = entered && !picking && (guestEntry || legacy || draftEntry || !!openRoundId || !!lastReading || msgs.some((m) => m.role === 'user') || !!input.trim());
@@ -128,6 +154,40 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
       setLoading(null);
     }
   };
+  /** 후속 채팅: 저장된 리딩에 이어서 묻는다. 새 카드를 뽑지 않는다. 무료분이 없으면 비용을 확인한 뒤에만 보낸다 */
+  const follow = async (content: string, opts: { pushed?: boolean; confirm?: boolean; requestId?: string; birthSubmitted?: boolean; meta?: Partial<NonNullable<StoredMsg['arca']>> } = {}) => {
+    const roundId = findLast(list.current, (m) => m.arca?.kind === 'reading')?.arca?.roundId;
+    if (!roundId) return;
+    const history = list.current.filter((m) => !m.fixed).slice(-12).map(({ role, content: c }) => ({ role, content: c }));
+    if (!opts.pushed) push({ role: 'user', content, at: Date.now(), arca: { kind: 'follow', roundId, ...opts.meta } });
+    const all = list.current;
+    const birth = findLast(all, (m) => !!m.arca?.birth)?.arca?.birth;
+    const requestId = opts.requestId ?? crypto.randomUUID();
+    setLoading('chat');
+    setError(null);
+    try {
+      const r = await arcaChat(store, { roundId, requestId, content, history, ...(birth ? { birth } : {}), ...(opts.birthSubmitted ? { birthSubmitted: true } : {}), birthdayDeclined: all.some((m) => m.arca?.birthDeclined), astrologyUsed: all.some((m) => m.role === 'assistant' && !!m.arca?.zodiac), ...(opts.confirm ? { confirm: true } : {}) });
+      if (r.account) setAccount(r.account);
+      setPay(null);
+      push({ role: 'assistant', content: r.reply, ...(r.status === 'safety' ? { safety: true } : {}), arca: { kind: 'follow', roundId, action: r.action, counted: r.counted, charged: r.charged, freeLeft: r.follow.freeLeft, ...(r.status !== 'reading' ? { status: r.status } : {}), ...(r.zodiac ? { zodiac: r.zodiac } : {}) } }, ...(r.action === 'end' ? [closing()] : []));
+      refresh();
+    } catch (e) {
+      const x = errOf(e);
+      if (x.code === 'payment_required' || x.code === 'insufficient_credits') setPay({ kind: 'chat', content, requestId, birthSubmitted: !!opts.birthSubmitted, price: x.data?.price ?? 1, credits: x.data?.credits ?? 0 });
+      else if (x.code === 'login_required') void requestLogin(LOGIN_LINES.tarot);
+      else {
+        // 보내지 못했다 → 보낸 말을 입력창으로 되돌린다 (생일 입력·거절은 그대로 둔다)
+        if (!opts.meta && list.current[list.current.length - 1]?.role === 'user') {
+          save(list.current.slice(0, -1));
+          setInput(content);
+        }
+        setError(x.message ?? '답을 받지 못했어요. 다시 보내 주세요.');
+      }
+    } finally {
+      setLoading(null);
+    }
+  };
+  const closing = () => fixed(['결과를 저장했어요.', '오늘의 연애운은 한국시간 자정에 다시 무료로 열려요.', ARCA_CLOSE_NOTE].join('\n'), 'close');
   const lastQuestion = () => findLast(list.current, (m) => m.role === 'user' && m.arca?.kind === 'question')?.content;
 
   const afterReveal = (round: ArcaRound) => {
@@ -141,10 +201,13 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
   /** 상품 선택 → 이용 조건 확인 → 회차 생성. 유료는 비용을 확인한 뒤에만 만든다 */
   const choose = async (product: TarotProduct, confirm = false, originId?: string) => {
     if (busy) return;
+    // 아르카가 추가 리딩을 제안한 직후라면, 그 제안을 부른 내 말을 새 카드의 주제로 기존 고민에 잇는다
+    const lastMsg = list.current[list.current.length - 1];
+    const topic = lastMsg?.arca?.kind === 'follow' && lastMsg.arca.action === 'more_reading' ? findLast(list.current, (m) => m.role === 'user')?.content : undefined;
     setError(null);
     setLoading('round');
     try {
-      const round = await arcaCreate(store, { id: crypto.randomUUID(), roomRef: session.id, product, ...(preReady ? { question: preParts } : {}), ...(originId ? { originId } : {}), ...(confirm ? { confirm: true } : {}) });
+      const round = await arcaCreate(store, { id: crypto.randomUUID(), roomRef: session.id, product, ...(preReady ? { question: preParts } : topic && originId ? { question: [topic] } : {}), ...(originId ? { originId } : {}), ...(confirm ? { confirm: true } : {}) });
       setPay(null);
       setMore(false);
       setLoading(null);
@@ -170,6 +233,8 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
       push({ role: 'user', content: typed, at: Date.now(), arca: { kind: 'question', roundId: openRoundId } });
       return read(openRoundId, typed);
     }
+    // 리딩이 끝난 방에서 보낸 말은 후속 채팅이다 (새 카드는 아르카의 제안이나 결과 아래 버튼으로 고른다)
+    if (lastReading) return follow(typed);
     // 카드 없이 보낸 질문: 읽을 수 있는 연애 고민인지 먼저 확인하고, 통과하면 상품을 고른다
     const parts = [...preParts, typed];
     push({ role: 'user', content: typed, at: Date.now(), arca: { kind: 'question' } });
@@ -212,9 +277,20 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
     const typed = input.trim();
     if (typed) await deliver(typed);
   };
-  const finish = () => push(fixed(['결과를 저장했어요.', '오늘의 연애운은 한국시간 자정에 다시 무료로 열려요.', ARCA_CLOSE_NOTE].join('\n'), 'close'));
+  const finish = () => push(closing());
 
-  if (!entered) return <ArcaGate member={account.member} onEnter={enter} />;
+  // 넘겨받은 고민: 인사 뒤에 바로 첫 질문으로 접수한다. 로그인 전이면 입력창에 초안으로만 둔다
+  const handed = useRef(false);
+  useEffect(() => {
+    if (handed.current || !starter || list.current.length > 0) return;
+    handed.current = true;
+    push(...ARCA_GREETING.map((t) => fixed(t, 'greet')));
+    if (getAccount().member) void deliver(starter);
+    else setInput(starter);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 방이 열릴 때 한 번
+  }, []);
+
+  if (!entered) return starter ? null : <ArcaGate member={account.member} onEnter={enter} />;
 
   const price = (p: TarotProduct) => (state ? state.prices[p] : null);
   const sub = (p: TarotProduct): string =>
@@ -270,7 +346,26 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
                   재미로 보는 타로예요 · {m.arca.charged ? `${m.arca.charged}크레딧을 썼어요` : m.arca.benefit === 'daily_free' ? '오늘의 연애운 무료 1장을 썼어요' : m.arca.benefit === 'first_free' ? '자유 질문 첫 무료 1장을 썼어요' : '추가 차감 없이 열었어요'} · 결과를 저장했어요
                 </p>
               )}
-              {m.arca?.kind === 'reply' && m.arca.status === 'out_of_scope' && i === msgs.length - 1 && (
+              {m.arca?.kind === 'follow' && m.arca.counted && (
+                <p className="arca-foot">{m.arca.counted === 'explain' ? '이 결과의 설명 1회를 썼어요' : m.arca.counted === 'credit' ? `${m.arca.charged ?? 1}크레딧을 썼어요` : `무료 대화 ${m.arca.freeLeft ?? 0}턴 남았어요`}</p>
+              )}
+              {m.arca?.kind === 'follow' && i === msgs.length - 1 && !busy && m.arca.action === 'birthday' && (
+                <div className="arca-chips">
+                  <button onClick={() => setBirthOpen(true)}>{ARCA_BIRTH.open}</button>
+                  <button onClick={() => void follow(ARCA_BIRTH.declined, { meta: { birthDeclined: true } })}>{ARCA_BIRTH.decline}</button>
+                </div>
+              )}
+              {m.arca?.kind === 'follow' && i === msgs.length - 1 && !busy && m.arca.action === 'counsel' && (
+                <div className="arca-chips">
+                  <button onClick={() => setCounselOpen(true)}>{ARCA_COUNSEL.open}</button>
+                </div>
+              )}
+              {m.arca?.kind === 'follow' && i === msgs.length - 1 && !busy && m.arca.action === 'compat' && (
+                <div className="arca-chips">
+                  <button onClick={() => setCompatDraft(findLast(msgs, (u) => u.role === 'user')?.content ?? ARCA_COMPAT.draft)}>{ARCA_COMPAT.open}</button>
+                </div>
+              )}
+              {((m.arca?.kind === 'reply' && m.arca.status === 'out_of_scope') || (m.arca?.kind === 'follow' && m.arca.status === 'out_of_scope')) && i === msgs.length - 1 && (
                 <div className="arca-chips">
                   {ARCA_SCOPE_EXAMPLES.map((t) => (
                     <button key={t} onClick={() => setInput(t)}>
@@ -331,6 +426,9 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
                 다른 리딩 보기
               </button>
             )}
+            <button className="btn-text" onClick={() => setCounselOpen(true)}>
+              {ARCA_COUNSEL.open}
+            </button>
             <button className="btn-text" onClick={finish}>
               오늘은 여기까지
             </button>
@@ -338,7 +436,7 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
         )}
         {picking && <ArcaPick key={picking.id} round={picking} reveal={() => arcaReveal(store, picking.id)} onDone={afterReveal} />}
         {loading === 'read' && <CrystalBall />}
-        {(loading === 'check' || loading === 'round') && (
+        {(loading === 'check' || loading === 'round' || loading === 'chat') && (
           <div className="chat-row">
             <div className="chat-who">
               {WHO} <span className="ai-badge">AI</span>
@@ -386,16 +484,74 @@ export default function ArcaPage({ character, session, onHome }: { character: Ch
             <p className="login-message">
               {pay.credits < pay.price
                 ? `크레딧이 부족해요. 보유 ${pay.credits}크레딧 · 필요 ${pay.price}크레딧. 충전은 준비 중이에요.`
-                : `${pay.kind === 'create' ? ARCA_PRODUCT_LABEL[pay.product] : '이번 리딩'} · ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
+                : `${pay.kind === 'create' ? ARCA_PRODUCT_LABEL[pay.product] : pay.kind === 'chat' ? '무료 대화를 다 썼어요. 이어서 묻기' : '이번 리딩'} · ${pay.price}크레딧을 써요. 보유 ${pay.credits} → ${pay.credits - pay.price}크레딧`}
             </p>
             {pay.credits >= pay.price && (
-              <button className="btn-primary" disabled={!!loading} onClick={() => void (pay.kind === 'create' ? choose(pay.product, true, pay.originId) : read(pay.roundId, lastQuestion(), true))}>
-                {pay.kind === 'create' ? `${pay.price}크레딧으로 카드 뽑기` : `${pay.price}크레딧으로 리딩 보기`}
+              <button className="btn-primary" disabled={!!loading} onClick={() => void (pay.kind === 'create' ? choose(pay.product, true, pay.originId) : pay.kind === 'chat' ? follow(pay.content, { pushed: true, confirm: true, requestId: pay.requestId, birthSubmitted: pay.birthSubmitted }) : read(pay.roundId, lastQuestion(), true))}>
+                {pay.kind === 'create' ? `${pay.price}크레딧으로 카드 뽑기` : pay.kind === 'chat' ? `${pay.price}크레딧으로 이어가기` : `${pay.price}크레딧으로 리딩 보기`}
               </button>
             )}
             <button className="btn-text" onClick={() => setPay(null)}>
               나중에
             </button>
+          </div>
+        </div>
+      )}
+      {birthOpen && (
+        <BirthDateSheet
+          value={{ ...defaultBirth('female'), year: 0, month: 0, day: 0 }}
+          title={ARCA_BIRTH.title}
+          hint={ARCA_BIRTH.hint}
+          action={ARCA_BIRTH.action}
+          cancel={ARCA_BIRTH.cancel}
+          onClose={() => setBirthOpen(false)}
+          onSave={(b) => {
+            setBirthOpen(false);
+            // 입력만으로 새 카드나 결제를 실행하지 않는다. 기존 카드와 별자리를 함께 읽는 답만 받는다 (미차감)
+            void follow(`생일을 알려 드렸어요. (${b.year}년 ${b.month}월 ${b.day}일 · ${b.isLunar ? '음력' : '양력'})`, { birthSubmitted: true, meta: { birth: { year: b.year, month: b.month, day: b.day, isLunar: b.isLunar, isLeapMonth: b.isLeapMonth } } });
+          }}
+        />
+      )}
+      {counselOpen &&
+        (() => {
+          const r = findLast(msgs, (m) => m.arca?.kind === 'reading');
+          const lines = (r?.content ?? '').split(/\n+/).filter(Boolean);
+          const q = msgs.filter((m) => m.role === 'user' && m.arca?.kind === 'question').slice(-2).map((m) => m.content).join(' ');
+          return (
+            <ArcaCounselSheet
+              question={q}
+              summary={lines[lines.length - 1] ?? ''}
+              full={lines.join(' ')}
+              onClose={() => setCounselOpen(false)}
+              onPick={(id, text) => {
+                setCounselOpen(false);
+                onCounsel(id, text);
+              }}
+            />
+          );
+        })()}
+      {compatDraft !== null && (
+        <div className="sheet-backdrop" onClick={() => setCompatDraft(null)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label={ARCA_COMPAT.open} onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <h3>{ARCA_COMPAT.open}</h3>
+            <textarea className="question" rows={3} maxLength={300} value={compatDraft} onChange={(e) => setCompatDraft(e.target.value)} aria-label="서화에게 보낼 말" />
+            <div className="memory-actions">
+              <button
+                className="btn-primary"
+                disabled={!compatDraft.trim()}
+                onClick={() => {
+                  const text = compatDraft.trim();
+                  setCompatDraft(null);
+                  onCompat(text);
+                }}
+              >
+                {ARCA_COMPAT.send}
+              </button>
+              <button className="btn-text" onClick={() => setCompatDraft(null)}>
+                취소
+              </button>
+            </div>
           </div>
         </div>
       )}

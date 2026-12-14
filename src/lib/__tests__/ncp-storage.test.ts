@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 15개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 16개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -1086,7 +1086,9 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
   let mode: Mode = 'reading';
   let calls = 0;
   let lastUser = '';
+  let follow: { status?: string; intent: string; action: string; reply: string } = { intent: 'COUNSELING_CONTINUE', action: 'none', reply: '그 카드는 서두르지 않는 흐름으로 읽혀요.' };
   const open = async () => {
+    follow = { intent: 'COUNSELING_CONTINUE', action: 'none', reply: '그 카드는 서두르지 않는 흐름으로 읽혀요.' };
     mode = 'reading';
     calls = 0;
     const s = await setup(
@@ -1094,6 +1096,7 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
         calls += 1;
         lastUser = String(args.user);
         const req = JSON.parse(lastUser.split('<request>\n')[1].split('\n</request>')[0]) as { stage: string; cards?: { name: string; orientation: string }[] };
+        if (req.stage === 'follow') return { text: JSON.stringify({ status: follow.status ?? 'reading', safety_type: 'none', ...follow }), stop: 'end_turn', usage: { input: 1, output: 1 } };
         if (mode === 'broken') return { text: '{oops', stop: 'end_turn', usage: { input: 1, output: 1 } };
         if (mode !== 'reading' && mode !== 'wrong_card') return { text: JSON.stringify({ status: mode, cards: [], closing: '', safety_type: mode === 'safety' ? 'self_harm' : 'none', reply: mode === 'need_question' ? '어떤 관계에서 마음이 쓰이는지 한 가지만 더 알려 줄래요?' : mode === 'out_of_scope' ? '저는 연애 고민을 카드로 읽어 드려요.' : '당신이 방금 한 말이 마음에 걸려요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
         if (req.stage === 'check') return { text: JSON.stringify({ status: 'reading', cards: [], closing: '', safety_type: 'none', reply: '' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
@@ -1260,6 +1263,70 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect(opened.lines).toHaveLength(2);
     expect((await post(`/v1/tarot/rounds/${ext}/read`, {})).body).toMatchObject({ charged: 4, account: { credits: 86 } });
     expect((await post('/v1/tarot/rounds', { id: uuid(), product: 'extend', originId: base, confirm: true })).body!.code).toBe('already_extended');
+  });
+
+  it('후속 채팅: 유료 결과의 설명 1회 → 무료 5턴 → 1턴 1크레딧 순서로 쓰고, 제안·보완·생일 입력 직후의 답은 세지 않는다', async () => {
+    const { post, get } = await open();
+    await post('/v1/dev/login');
+    const chat = (roundId: string, content: string, extra: Record<string, unknown> = {}) => post('/v1/tarot/chat', { roundId, requestId: uuid(), content, ...extra });
+    // 무료 회차(오늘의 연애운): 설명 1회가 없다 → 무료 턴부터
+    const freeRound = uuid();
+    await post('/v1/tarot/rounds', { id: freeRound, product: 'daily' });
+    expect((await chat(freeRound, '더 알려 주세요')).body!.code).toBe('no_round');
+    await post(`/v1/tarot/rounds/${freeRound}/reveal`);
+    await post(`/v1/tarot/rounds/${freeRound}/read`, { question: '헤어질까 고민하고 있어요' });
+    const one = await chat(freeRound, '그 카드가 왜 그런 뜻이에요?', { history: [{ role: 'user', content: '헤어질까 고민하고 있어요' }, { role: 'assistant', content: '붙잡는 마음과…' }] });
+    expect(one.body).toMatchObject({ status: 'reading', intent: 'COUNSELING_CONTINUE', action: 'none', counted: 'free', charged: 0, follow: { freeLeft: 4 } });
+    expect(lastUser).toContain('"stage":"follow"');
+    expect(lastUser).toContain('"zodiac":null');
+    // 같은 요청은 저장된 답을 돌려주고 다시 세지 않는다
+    const rid = uuid();
+    const a = await post('/v1/tarot/chat', { roundId: freeRound, requestId: rid, content: '한 번 더요' });
+    const before = calls;
+    expect((await post('/v1/tarot/chat', { roundId: freeRound, requestId: rid, content: '한 번 더요' })).body).toMatchObject({ replayed: true, reply: a.body!.reply, follow: { freeLeft: 3 } });
+    expect(calls).toBe(before);
+    // 반박에는 생일 입력을 제안한다: 고정 대사가 붙고 턴을 세지 않는다. 거절했거나 별자리가 있으면 다시 묻지 않는다
+    follow = { intent: 'READING_DISAGREEMENT', action: 'birthday', reply: '그렇게 느끼셨군요. 제 해석이 닿지 않았네요.' };
+    const offer = await chat(freeRound, '그건 아닌 것 같아요');
+    expect(offer.body).toMatchObject({ action: 'birthday', counted: null, follow: { freeLeft: 3 } });
+    expect(offer.body!.reply.split('\n')).toEqual(['그렇게 느끼셨군요. 제 해석이 닿지 않았네요.', '당신의 별자리와 함께 읽어보고 싶어요. 생일을 알려주시겠어요?']);
+    expect((await chat(freeRound, '그건 아닌 것 같아요', { birthdayDeclined: true })).body).toMatchObject({ action: 'none', counted: null });
+    follow = { intent: 'READING_DEEPEN', action: 'birthday', reply: '' };
+    expect((await chat(freeRound, '더 깊이 읽어 주세요')).body!.reply).toBe('조금 더 깊이 읽어볼까요? 당신의 별자리까지 함께 살펴보면 이 카드가 상징하는 인연의 흐름을 다른 관점에서 읽어볼 수 있어요. 생일을 알려주시겠어요?');
+    // 생일을 입력한 직후의 해석: 별자리를 서버가 계산해 넘기고 턴을 세지 않는다
+    follow = { intent: 'READING_DEEPEN', action: 'none', reply: '사자자리의 상징과 함께 보면 드러내고 싶은 마음이 겹쳐 읽혀요.' };
+    const deep = await chat(freeRound, '생일을 알려 드렸어요.', { birth: { year: 1995, month: 8, day: 1, isLunar: false, isLeapMonth: false }, birthSubmitted: true });
+    expect(deep.body).toMatchObject({ zodiac: '사자자리', counted: null, follow: { freeLeft: 3 } });
+    expect(lastUser).toContain('"zodiac":"사자자리"');
+    expect((await chat(freeRound, 'x', { birth: { year: 1995, month: 2, day: 31, isLunar: false, isLeapMonth: false } })).body!.code).toBe('bad_birth');
+    // 제안(추가 리딩·상담·궁합)과 종료 인사도 세지 않는다
+    for (const action of ['more_reading', 'counsel', 'compat', 'end']) {
+      follow = { intent: 'ADDITIONAL_READING_ACCEPT', action, reply: '네.' };
+      expect((await chat(freeRound, '음')).body).toMatchObject({ action, counted: null });
+    }
+    // 유료 회차: 설명 1회를 먼저 쓴다 (무료 턴은 그대로)
+    follow = { intent: 'COUNSELING_CONTINUE', action: 'none', reply: '그 카드는 서두르지 않는 흐름으로 읽혀요.' };
+    const paidRound = uuid();
+    await post('/v1/tarot/rounds', { id: paidRound, product: 'three', confirm: true });
+    await post(`/v1/tarot/rounds/${paidRound}/reveal`);
+    await post(`/v1/tarot/rounds/${paidRound}/read`, { question: '다시 만나도 괜찮을까요?' });
+    expect((await chat(paidRound, '두 번째 카드를 더 설명해 주세요')).body).toMatchObject({ counted: 'explain', charged: 0, follow: { freeLeft: 3 } });
+    for (let i = 0; i < 3; i++) expect((await chat(paidRound, `질문 ${i}`)).body!.counted).toBe('free');
+    // 무료분을 다 쓰면 비용 확인 전에는 모델을 부르지 않고, 확인하면 1크레딧을 쓴다
+    const n = calls;
+    const ask = await chat(paidRound, '하나만 더요');
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'payment_required', price: 1, credits: 94 });
+    expect(calls).toBe(n);
+    expect((await chat(paidRound, '하나만 더요', { confirm: true })).body).toMatchObject({ counted: 'credit', charged: 1, account: { credits: 93 } });
+    // 무료분이 없어도 반박 보완은 차감하지 않는다
+    follow = { intent: 'READING_DISSATISFACTION', action: 'none', reply: '아쉬우셨군요. 다르게 읽어 볼게요.' };
+    expect((await chat(paidRound, '별로 와닿지 않아요', { confirm: true, birthdayDeclined: true })).body).toMatchObject({ counted: null, account: { credits: 93 } });
+    // 위험 신호는 모델 없이 안전 안내
+    const m = calls;
+    expect((await chat(paidRound, '죽고 싶어요')).body).toMatchObject({ status: 'safety', action: 'none', counted: null });
+    expect(calls).toBe(m);
+    expect((await get('/v1/tarot/state')).body!.follow.freeLeft).toBe(0);
   });
 
   it('카드를 고르기 전의 질문 확인: 읽을 수 있으면 ok, 아니면 상태와 안내를 돌려준다. 회차는 만들지 않는다', async () => {

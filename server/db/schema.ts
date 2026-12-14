@@ -208,5 +208,17 @@ export const tarotRounds = pgTable('tarot_rounds', {
   readingEnc: bytea('reading_enc'),
   paid: integer('paid'),
   confirmedAt: at('confirmed_at'),
+  explainUsed: boolean('explain_used').notNull().default(false),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** 아르카 후속 채팅의 답 (요청 ID 별 한 건) */
+export const tarotTurns = pgTable('tarot_turns', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  roundId: uuid('round_id').notNull(),
+  contentEnc: bytea('content_enc').notNull(),
+  paid: integer('paid'),
+  counted: text('counted'),
   createdAt: at('created_at').notNull().defaultNow(),
 });

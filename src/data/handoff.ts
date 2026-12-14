@@ -83,7 +83,7 @@ export const HANDOFFS: readonly Handoff[] = [
     stay: '소영이랑 계속 이야기하기',
     send: '아르카에게 보내기',
     cancel: '취소하고 소영과 계속하기',
-    ready: false,
+    ready: true,
   },
 ];
 export const handoffOf = (from: string): Handoff | undefined => HANDOFFS.find((h) => h.from === from);

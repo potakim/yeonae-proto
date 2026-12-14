@@ -215,7 +215,14 @@ function Shell() {
    */
   const [handoffBack, setHandoffBack] = useState<{ character: Character; session: Session } | null>(null);
   const handoffOut = (target: string, text: string) => {
-    if (target !== 'seohwa' || !current || !session) return; // 다른 짝은 해당 기능을 만들 때 연다
+    if (!current || !session) return;
+    if (target === 'arca') {
+      // 박소영 → 아르카: 확인한 내용만 아르카의 새 방 첫 질문으로 보낸다 (카드는 그 방에서 고른다)
+      const arca = byId('tarot');
+      if (arca) openSession(arca, store.createSession({ character: arca.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
+      return;
+    }
+    if (target !== 'seohwa') return; // 다른 짝은 해당 기능을 만들 때 연다
     setHandoffBack({ character: current, session });
     openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
   };
@@ -333,7 +340,32 @@ function Shell() {
         )}
         {screen === 'personality' && <PersonalityPage hub={hub} onType={onType} />}
         {/* 아르카는 전용 방에서 연다 (입장 → 인사 → 상품·카드 → 리딩) */}
-        {screen === 'chat' && chatSession && chatCharacter.id === 'tarot' && <ArcaPage key={chatSession.id} character={chatCharacter} session={chatSession} onHome={backHome} />}
+        {screen === 'chat' && chatSession && chatCharacter.id === 'tarot' && (
+          <ArcaPage
+            key={chatSession.id}
+            character={chatCharacter}
+            session={chatSession}
+            onHome={backHome}
+            starter={starter}
+            onCounsel={(id, text) => {
+              const c = byId(id);
+              if (!c) return;
+              // 고른 상담사의 새 방 입력창에 초안만 채운다. 보내는 것은 사용자가 그 방에서 직접 한다
+              const s = store.createSession({ character: c.id, title: '새 상담', origin: 'handoff', memo: memoForNew(store.listAnalyses()) });
+              store.setDraft(s.id, text);
+              openSession(c, s);
+            }}
+            onCompat={(text) => {
+              // 서화의 새 상담 첫 메시지로 보낸다. 서화에 저장된 내 출생 정보가 없으면 입력 화면부터 연다
+              if (birth) return openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', memo: memoForNew(store.listAnalyses()) }), text);
+              setProfile(null);
+              setCurrent(seohwa);
+              setSession(null);
+              setStarter(text);
+              go('saju');
+            }}
+          />
+        )}
         {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && (
           <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
         )}

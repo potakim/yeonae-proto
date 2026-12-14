@@ -57,7 +57,7 @@ export interface ArcaCardView {
 }
 export interface ArcaMeta {
   /** greet 고정 인사 · question 내가 보낸 고민 · reveal 카드 공개 · ask 고민을 묻는 고정 대사 · reading 해석 · reply 보완 요청·범위 밖·안전 안내 · close 마무리 안내 */
-  kind: 'greet' | 'question' | 'reveal' | 'ask' | 'reading' | 'reply' | 'close';
+  kind: 'greet' | 'question' | 'reveal' | 'ask' | 'reading' | 'reply' | 'close' | 'follow';
   roundId?: string;
   product?: string;
   cards?: ArcaCardView[];
@@ -66,6 +66,15 @@ export interface ArcaMeta {
   status?: 'need_question' | 'out_of_scope' | 'safety';
   charged?: number | null;
   benefit?: string;
+  /** follow: 후속 답의 화면 동작(none·birthday·more_reading·counsel·compat·end)과 턴 집계(explain·free·credit) */
+  action?: string;
+  counted?: string | null;
+  freeLeft?: number;
+  /** 이 답이 별자리를 함께 읽었다 */
+  zodiac?: string | null;
+  /** 이 대화에서 직접 알려 준 생일 (다른 방의 생년월일은 쓰지 않는다) / 생일 입력을 거절했다 */
+  birth?: { year: number; month: number; day: number; isLunar: boolean; isLeapMonth: boolean };
+  birthDeclined?: boolean;
 }
 
 export interface Session {

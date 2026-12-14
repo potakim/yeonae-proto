@@ -8,14 +8,17 @@ import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { randomInt } from 'node:crypto';
 import { safetyNote, strongCrisis, withSafetyNote, type Category } from '../../src/lib/ai/chat.js';
-import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_PRICE } from '../../src/data/pricing.js';
+import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_FOLLOW_PRICE, TAROT_PRICE } from '../../src/data/pricing.js';
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
+import { ARCA_ACTIONS, ARCA_BIRTHDAY_DEEP_LINE, ARCA_BIRTHDAY_LINE, ARCA_INTENTS, arcaFollowMessage, arcaFollowSchema, zodiacOf, type ArcaAction, type ArcaFollowOut, type ArcaIntent } from '../arca/prompt.js';
 import { ARCA_PROMPT_VERSION, ARCA_SAFETY_LINE, ARCA_STATUSES, ARCA_SYSTEM, arcaSchema, arcaUserMessage, bubblesOf, cardsOf, checkReading, readingBubbles, revealLines, type ArcaOut, type ArcaStatus } from '../arca/prompt.js';
 import { openJson, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actorSettings, tarotRounds } from '../db/schema.js';
+import { actorSettings, tarotRounds, tarotTurns } from '../db/schema.js';
+import { parseBirth } from '../birth.js';
+import { calculateSaju } from '../../src/lib/saju.js';
 import { callJson, modelFor, rateLimited, resolveCaller, type Env, type HandlerDeps } from '../llm.js';
 
 type Ctx = Context<{ Variables: { actorId: string } }>;
@@ -162,7 +165,7 @@ export function mountTarot(x: TarotMount): void {
     if (had) return c.json({ round: dto(had), replayed: true });
     // 추가 카드·확장: 원본 회차의 고민을 그대로 이어 쓴다 (같은 고민을 다시 묻지 않는다). 새 고민을 보냈으면 그것을 쓴다
     const from = await own(actorId, typeof body.originId === 'string' ? body.originId : undefined);
-    const question = typed.length ? typed : from?.confirmedAt ? partsOf(from) : [];
+    const question = from?.confirmedAt ? [...partsOf(from), ...typed].slice(-MAX_PARTS) : typed;
     const attach = async (r: Round): Promise<Round> => {
       if (!question.length || r.questionEnc || r.confirmedAt) return r;
       const [next] = await db.update(tarotRounds).set({ questionEnc: sealJson(keyring, question, aadQ(r.id)) }).where(eq(tarotRounds.id, r.id)).returning();
@@ -329,6 +332,106 @@ export function mountTarot(x: TarotMount): void {
     }
     console.warn(`[arca] 해석 실패 (round ${r.id}): ${failed.join(' / ')}`);
     return c.json({ error: '카드를 읽지 못했어요', code: 'read_failed' }, 502);
+  });
+
+  /* ───────────── 후속 채팅 (기획안 7.4·7.7·7.8) ─────────────
+   * 리딩이 저장된 회차에 이어서 묻는다. 새 카드를 뽑지 않는다.
+   * 차감 순서: 유료 결과의 기존 내용 설명 1회 → 무료 5턴 → 1턴 1크레딧. 정상 후속 답변이 저장될 때만 1턴을 확정한다.
+   * 반박·불만족에 대한 보완, 생일 입력 제안과 입력 직후의 해석, 추가 리딩·상담·궁합 제안, 종료 인사, 범위 밖·안전 안내는 차감하지 않는다.
+   */
+  type Turn = { status: ArcaFollowOut['status']; intent: ArcaIntent | null; action: ArcaAction; reply: string };
+  const aadT = (id: string) => `tarot_turns.content|${id}`;
+  const followLeft = async (actorId: string) => Math.max(0, TAROT_FOLLOW_FREE - ((await settingsOf(actorId))?.tarotFollowTurns ?? 0));
+  v1.post('/tarot/chat', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await x.readBody(c, 20_000);
+    if (body instanceof Response) return body;
+    const account = await x.accountOf(actorId);
+    if (!account.member) return x.loginRequired(c, LOGIN_LINES.tarot);
+    const content = questionOf(body.content);
+    if (!isUuid(body.requestId) || !content) return fail(c, 400, '보낼 말을 적어 주세요.');
+    const round = await own(actorId, typeof body.roundId === 'string' ? body.roundId : undefined);
+    if (!round?.confirmedAt) return fail(c, 404, '이어 갈 리딩이 없어요.', 'no_round');
+    const [dup] = await db.select().from(tarotTurns).where(and(eq(tarotTurns.id, body.requestId), eq(tarotTurns.actorId, actorId)));
+    if (dup) return c.json({ ...openJson<Turn>(keyring, dup.contentEnc, aadT(dup.id)), charged: dup.paid, counted: dup.counted, replayed: true, account, follow: { freeLeft: await followLeft(actorId) } });
+    if (strongCrisis(content)) return c.json({ status: 'safety', intent: null, action: 'none', reply: withSafetyNote(ARCA_SAFETY_LINE, safetyNote('crisis', 'polite', content)), charged: null, counted: null, account, follow: { freeLeft: await followLeft(actorId) } });
+
+    // 이용 조건: 쓸 수 있는 무료분이 없으면 비용을 확인한 요청만 모델을 부른다
+    const explain = (round.paid ?? 0) > 0 && !round.explainUsed;
+    const free = await followLeft(actorId);
+    if (!explain && free <= 0 && (body.confirm !== true || account.credits < TAROT_FOLLOW_PRICE)) return x.paymentRequired(c, TAROT_FOLLOW_PRICE, account.credits);
+    if (rateLimited(c.req.raw, 'tarot-chat', 20)) return fail(c, 429, '대화가 너무 빨라요. 잠깐 쉬었다 해요.');
+
+    // 별자리: 이 대화에서 직접 알려 준 생일만 쓴다 (다른 방의 생년월일은 가져오지 않는다)
+    let zodiac: string | null = null;
+    if (body.birth && typeof body.birth === 'object') {
+      try {
+        const solar = calculateSaju(parseBirth({ ...(body.birth as object), hour: null, minute: 0, gender: 'female' })).solarDate;
+        zodiac = zodiacOf(solar.month, solar.day);
+      } catch {
+        return fail(c, 400, '생일을 다시 확인해 주세요.', 'bad_birth');
+      }
+    }
+    const history = (Array.isArray(body.history) ? body.history : [])
+      .slice(-12)
+      .flatMap((m: unknown) => {
+        const o = m as { role?: unknown; content?: unknown };
+        return (o?.role === 'user' || o?.role === 'assistant') && typeof o.content === 'string' && o.content.trim() ? [{ role: o.role, content: o.content.slice(0, 700) } as { role: 'user' | 'assistant'; content: string }] : [];
+      });
+    // 이력은 user 로 시작해 assistant 로 끝나야 이번 글을 붙일 수 있다
+    while (history.length && history[0].role !== 'user') history.shift();
+    while (history.length && history[history.length - 1].role !== 'assistant') history.pop();
+    const turns: typeof history = [];
+    for (const m of history) if (!turns.length || turns[turns.length - 1].role !== m.role) turns.push(m);
+
+    const call = resolveCaller(env, x.deps?.callModel);
+    if (call instanceof Response) return passThrough(call);
+    const model = env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light');
+    const submitted = body.birthSubmitted === true && !!zodiac;
+    const user = arcaFollowMessage({ cards: cardsOf(round.cards), reading: readingOf(round) ?? '', zodiac, birthdayDeclined: body.birthdayDeclined === true, astrologyUsed: body.astrologyUsed === true, birthdaySubmitted: submitted, text: content });
+    const out = await callJson<ArcaFollowOut>(call, { model, system: ARCA_SYSTEM, history: turns, user, schema: arcaFollowSchema, maxTokens: 900 }, 'arca-follow');
+    if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    const status = (['reading', 'out_of_scope', 'safety'] as const).includes(out.data.status) ? out.data.status : 'reading';
+    const intent = ARCA_INTENTS.includes(out.data.intent) ? out.data.intent : 'COUNSELING_CONTINUE';
+    let action: ArcaAction = status === 'reading' && ARCA_ACTIONS.includes(out.data.action) ? out.data.action : 'none';
+    // 별자리가 있거나 생일 입력을 거절했으면 생일을 다시 묻지 않는다
+    if (action === 'birthday' && (zodiac || body.birthdayDeclined === true)) action = 'none';
+    let reply = bubblesOf(out.data.reply, 320).join('\n');
+    if (action === 'birthday') reply = [reply, intent === 'READING_DEEPEN' ? ARCA_BIRTHDAY_DEEP_LINE : ARCA_BIRTHDAY_LINE].filter(Boolean).join('\n');
+    if (!reply.trim() || /<\/?request|<\/?user_input|앱 연결 규칙/.test(reply)) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    if (status === 'safety') return c.json({ status, intent: null, action: 'none', reply: withSafetyNote(reply, noteOf(out.data.safety_type, content)), charged: null, counted: null, account, follow: { freeLeft: free } });
+
+    // 턴을 세는 답: 정상 후속 답변(action none)이고 반박·불만족 보완이나 생일 입력 직후의 해석이 아닐 때
+    const billable = status === 'reading' && action === 'none' && intent !== 'READING_DISAGREEMENT' && intent !== 'READING_DISSATISFACTION' && !submitted;
+    const turn: Turn = { status, intent, action, reply };
+    try {
+      const saved = await db.transaction(async (tx) => {
+        let counted: 'explain' | 'free' | 'credit' | null = null;
+        let paid = 0;
+        if (billable) {
+          await tx.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+          const usedExplain = explain ? await tx.update(tarotRounds).set({ explainUsed: true }).where(and(eq(tarotRounds.id, round.id), eq(tarotRounds.explainUsed, false))).returning({ id: tarotRounds.id }) : [];
+          if (usedExplain.length) counted = 'explain';
+          else {
+            const usedFree = await tx.update(actorSettings).set({ tarotFollowTurns: sql`${actorSettings.tarotFollowTurns} + 1` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.tarotFollowTurns} < ${TAROT_FOLLOW_FREE}`)).returning({ id: actorSettings.actorId });
+            if (usedFree.length) counted = 'free';
+            else {
+              if (body.confirm !== true) throw new NeedPay();
+              const usedCredit = await tx.update(actorSettings).set({ credits: sql`${actorSettings.credits} - ${TAROT_FOLLOW_PRICE}` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.credits} >= ${TAROT_FOLLOW_PRICE}`)).returning({ id: actorSettings.actorId });
+              if (!usedCredit.length) throw new NeedPay();
+              counted = 'credit';
+              paid = TAROT_FOLLOW_PRICE;
+            }
+          }
+        }
+        await tx.insert(tarotTurns).values({ id: body.requestId as string, actorId, roundId: round.id, contentEnc: sealJson(keyring, turn, aadT(body.requestId as string)), paid, counted, createdAt: now() });
+        return { counted, paid };
+      });
+      return c.json({ ...turn, zodiac, charged: saved.paid, counted: saved.counted, replayed: false, account: await x.accountOf(actorId), follow: { freeLeft: await followLeft(actorId) } });
+    } catch (e) {
+      if (e instanceof NeedPay) return x.paymentRequired(c, TAROT_FOLLOW_PRICE, (await x.accountOf(actorId)).credits);
+      throw e;
+    }
   });
 }
 class Replayed extends Error {}
