@@ -39,6 +39,18 @@ export const OBANG: Record<ObangColor, { title: string; reading: string; questio
   },
 };
 
+/**
+ * 고민이 이미 확인된 경우 색의 뜻은 그대로 두고 두 번째 말풍선만 바꾼다 (노션 서화 1.2.1의 표).
+ * 노션에 적힌 다섯 조합 가운데 상담 기억의 주제 코드로 가릴 수 있는 세 가지만 쓴다.
+ * 적기·결혼 준비, 황기·양가와의 관계는 맞는 주제 코드가 없어 기본 질문을 쓴다. 표에 없는 조합도 기본 질문이다.
+ */
+export const OBANG_CONCERN_QUESTION: Partial<Record<ObangColor, Record<string, string>>> = {
+  blue: { contact: '연락이 뜸해진 뒤로 자네 마음에 제일 걸렸던 일이 뭐였어?' },
+  white: { reunion: '다시 인연이 닿는다면, 이번엔 둘 사이에 꼭 달라졌으면 하는 게 뭐야?' },
+  black: { conflict: '싸움이 길어질 때 자네가 혼자 떠안고 있는 몫이 있니?' },
+};
+export const obangQuestion = (color: ObangColor, topic: string | null | undefined): string => (topic && OBANG_CONCERN_QUESTION[color]?.[topic]) || OBANG[color].question;
+
 export const OBANG_LINES = {
   /** 02-A 자동 제안 */
   offer: '자네, 마음에 걸리는 일 하나만 속으로 짚어봐. 됐다 싶거든 이 다섯 자루 중 하나를 뽑아보게.',

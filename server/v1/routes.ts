@@ -1125,11 +1125,14 @@ export function createV1(options: V1Options) {
     // '새로운 고민 이야기하기'로 연 방(fresh)·꺼짐·미선택·기억 없음·모르는 주제면 화면의 기본 질문을 쓴다 (노션 서화 6.3 의 5번)
     const room = c.req.query('room');
     let question: string | null = null;
+    let topic: string | null = null;
     if (c.req.query('fresh') !== '1' && (await memoryOnSince(c.get('actorId')))) {
       const [row] = await db.select().from(memories).where(and(eq(memories.actorId, c.get('actorId')), isUuid(room) ? ne(memories.roomRef, room) : sql`true`)).orderBy(desc(memories.lastAt)).limit(1);
       question = concernQuestion(row?.topic ?? null);
+      // 오방기의 맞춤 질문에 쓴다 (노션 서화 1.2.1 「고민이 이미 확인된 경우」). 질문을 고를 수 있는 주제만 넘긴다
+      topic = question ? (row?.topic ?? null) : null;
     }
-    return c.json({ ...base, question });
+    return c.json({ ...base, question, topic });
   });
 
   v1.get('/seohwa/obang', async (c) => {

@@ -78,3 +78,23 @@ describe('홈과 상담방 문구', () => {
     expect(CHARACTERS.filter((c) => c.retired).map((c) => c.id).sort()).toEqual(['intro-coach', 'jihyun', 'yeosachin']);
   });
 });
+
+describe('서화: 노션 전체 대조 보정 (2026-12-14)', () => {
+  it('넘어온 곳에 따른 전용 첫인사, 입장 문구, 오방기 맞춤 질문, 결혼 궁합 선택지', async () => {
+    const { SEOHWA_HANDOFF_LINES, SEOHWA_GATE_NOTE, asksMarriageWithPartner, MARRIAGE_COMPAT } = await import('../../pages/SeohwaPage');
+    const { OBANG, obangQuestion } = await import('../seohwa/obang');
+    expect(SEOHWA_HANDOFF_LINES.detective).toEqual(['그래, 어서 와. 그 사람과의 인연이 마음에 걸려서 왔구나.', '탐정님이 기록을 살펴봤다면, 나는 인연의 흐름을 함께 이야기해보겠네. 자네 이야기부터 들어보자.']);
+    expect(SEOHWA_HANDOFF_LINES['hub-f']).toEqual(['고은이가 마음을 들어줬다면, 나는 두 사람 인연의 흐름을 함께 보겠네.']);
+    expect(SEOHWA_GATE_NOTE).toEqual({ anon: '로그인 없이도 첫 질문을 할 수 있어요', member: '서화와의 첫 상담 5회 무료' });
+    expect(obangQuestion('blue', 'contact')).toBe('연락이 뜸해진 뒤로 자네 마음에 제일 걸렸던 일이 뭐였어?');
+    expect(obangQuestion('white', 'reunion')).toBe('다시 인연이 닿는다면, 이번엔 둘 사이에 꼭 달라졌으면 하는 게 뭐야?');
+    expect(obangQuestion('black', 'conflict')).toBe('싸움이 길어질 때 자네가 혼자 떠안고 있는 몫이 있니?');
+    // 표에 없는 조합·주제 없음은 색의 기본 질문
+    expect(obangQuestion('blue', 'reunion')).toBe(OBANG.blue.question);
+    expect(obangQuestion('red', null)).toBe(OBANG.red.question);
+    expect(asksMarriageWithPartner('지금 만나는 사람과 결혼하면 어떨까?')).toBe(true);
+    expect(asksMarriageWithPartner('남자친구랑 결혼해도 될까요')).toBe(true);
+    expect(asksMarriageWithPartner('난 몇 년에 결혼할까?')).toBe(false);
+    expect(MARRIAGE_COMPAT.label).toBe('두 사람의 결혼 궁합 보기');
+  });
+});

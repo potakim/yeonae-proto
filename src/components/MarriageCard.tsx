@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { requestLogin, setAccount, type Account } from '../lib/auth-client';
 import type { SajuInput } from '../lib/saju';
-import { MARRIAGE_FULL_PRICE, MARRIAGE_GROUPS, MARRIAGE_ITEMS, MARRIAGE_LINES, marriageFocus, type MarriageItemId, type MarriageReport } from '../lib/seohwa/marriage';
+import { MARRIAGE_FULL_PRICE, MARRIAGE_GROUPS, MARRIAGE_ITEMS, MARRIAGE_LINES, isMarriageItem, marriageFocus, type MarriageItemId, type MarriageReport } from '../lib/seohwa/marriage';
 import type { SessionStore } from '../lib/sessions/store';
 
 interface State {
@@ -25,6 +25,22 @@ const T = {
   saved: '산 풀이는 마이 보관함에 저장돼요. 다시 볼 때는 크레딧을 쓰지 않아요.',
 };
 
+const OPEN_KEY = 'yeonae.marriage.open';
+const lastOpened = (question: string): MarriageItemId | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? 'null') as { q?: unknown; id?: unknown } | null;
+    return v && v.q === question && isMarriageItem(v.id) ? v.id : null;
+  } catch {
+    return null;
+  }
+};
+const rememberOpened = (question: string, id: MarriageItemId): void => {
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify({ q: question, id }));
+  } catch {
+    /* 저장이 막힌 환경 */
+  }
+};
 /**
  * 서화 결혼운 상세 풀이 카드 (노션 서화 1.5.2).
  * 위에는 조회 기간·눈에 띄는 해·배우자상 한 줄, 아래에는 세 묶음 여덟 항목.
@@ -33,7 +49,12 @@ const T = {
 export default function MarriageCard({ store, birth, question, onDraft, onCounsel }: { store: SessionStore; birth: SajuInput; question: string; onDraft: (text: string) => void; onCounsel?: (text: string) => void }) {
   const feature = (store as { feature?: Feature }).feature?.bind(store);
   const [state, setState] = useState<State | null>(null);
-  const [open, setOpen] = useState<MarriageItemId | null>(() => marriageFocus(question));
+  // 직접 물은 항목을 먼저 펼친다. 같은 질문의 결과를 다시 열면 마지막으로 펼쳐 본 항목을 복원한다 (노션 서화 1.5.2 「저장과 후속 질문」)
+  const [open, setOpenState] = useState<MarriageItemId | null>(() => lastOpened(question) ?? marriageFocus(question));
+  const setOpen = (id: MarriageItemId | null) => {
+    setOpenState(id);
+    if (id) rememberOpened(question, id);
+  };
   const [pay, setPay] = useState<{ target: Target; price: number; credits: number } | null>(null);
   const [busy, setBusy] = useState<Target | null>(null);
   const [error, setError] = useState<string | null>(null);

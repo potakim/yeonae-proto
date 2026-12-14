@@ -18,7 +18,7 @@ import { PILLAR_KEYS, PILLAR_LABEL, calculateSaju, type SajuInput, type SajuResu
 import { useSessionStore } from '../lib/sessions/context';
 import { memoForNew, type Session } from '../lib/sessions/store';
 import ObangDraw from '../components/ObangDraw';
-import { OBANG, OBANG_LINES, asksObang, kstDate, type ObangResult, type ObangStatus } from '../lib/seohwa/obang';
+import { OBANG, OBANG_LINES, asksObang, kstDate, obangQuestion, type ObangResult, type ObangStatus } from '../lib/seohwa/obang';
 import { obangConfirm, obangStatus } from '../lib/seohwa/obang-client';
 import { fetchOpening, saveOpening, savedOpening } from '../lib/seohwa/opening-client';
 import CharReadingSheet, { type ChartCell } from '../components/CharReadingSheet';
@@ -44,6 +44,19 @@ export const SEOHWA_LINES = {
   birth: '신령님께서 자네 생년월일을 물어보시네.',
   ask: '고민이 많지? 우선 가장 괴로운 것부터 말해봐.',
 } as const;
+/**
+ * 다른 캐릭터에게서 넘어왔을 때의 전용 첫인사 (노션 서화 6.4.1 「진입 방법별 첫마디」).
+ * 이미 보낸 고민이 있으므로 달 문구와 오방기 추첨, 고민 질문을 생략한다.
+ */
+export const SEOHWA_HANDOFF_LINES: Record<string, string[]> = {
+  detective: ['그래, 어서 와. 그 사람과의 인연이 마음에 걸려서 왔구나.', '탐정님이 기록을 살펴봤다면, 나는 인연의 흐름을 함께 이야기해보겠네. 자네 이야기부터 들어보자.'],
+  'hub-f': ['고은이가 마음을 들어줬다면, 나는 두 사람 인연의 흐름을 함께 보겠네.'],
+};
+/** 입장 화면의 안내: 비로그인과 신규 회원 (노션 서화 1.2의 01) */
+export const SEOHWA_GATE_NOTE = { anon: '로그인 없이도 첫 질문을 할 수 있어요', member: '서화와의 첫 상담 5회 무료' } as const;
+/** 지금 만나는 사람과의 결혼을 물었는가 — 본인 기준으로 답한 뒤 두 사람의 결혼 궁합을 선택지로 둔다 (노션 서화 1.5.2 「관계 상태에 따른 차이」) */
+export const asksMarriageWithPartner = (text: string): boolean => /(만나는|사귀는)\s*(사람|분|남자|여자)|남자\s*친구|여자\s*친구|남친|여친|애인|연인|그 사람(이랑|과|하고)/.test(text) && /결혼|혼인/.test(text);
+export const MARRIAGE_COMPAT = { label: '두 사람의 결혼 궁합 보기', draft: '우리 두 사람의 결혼 궁합이 궁금해요.' } as const;
 /** 상담방의 추천 주제 — 누르면 입력창에 문구만 채운다 (노션 서화 1.3) */
 export const SEOHWA_TOPICS = ['재회운', '새 인연운', '도화·매력', '결혼운 보기', '오늘의 연애운', '내 사주 다시 보기', '궁합 보기'] as const;
 /** 첫 화면(아직 고민을 보내기 전)의 추천 주제 (노션 서화 1.5.1) */
@@ -265,6 +278,8 @@ export default function SeohwaPage({
   const [opening, setOpening] = useState<string[] | null>(null);
   // 재방문의 고민 질문: 상담 기억으로 확인된 주제가 있으면 그 질문, 없으면 기본 질문 (방마다 처음 정한 것을 유지)
   const [askLine, setAskLine] = useState<string | null>(null);
+  // 상담 기억으로 확인된 주제 코드 — 오방기의 두 번째 말풍선을 고를 때 쓴다
+  const [askTopic, setAskTopic] = useState<string | null>(null);
   const roomId = session?.id ?? null;
   useEffect(() => {
     if (!roomId || !birth) return;
@@ -278,6 +293,7 @@ export default function SeohwaPage({
     const saved = savedOpening(roomId);
     setOpening(saved);
     setAskLine(savedOpening(`${roomId}#q`)?.[0] ?? null);
+    setAskTopic(savedOpening(`${roomId}#t`)?.[0] ?? null);
     const room = store.getSession(roomId);
     // 이미 이야기를 시작한 방에는 새 달 인사를 붙이지 않는다 (복원에서는 인사를 반복하지 않는다)
     if (!saved && room && room.messages.every((m) => m.role !== 'user')) {
@@ -291,6 +307,10 @@ export default function SeohwaPage({
         if (r.question) {
           saveOpening(`${roomId}#q`, [r.question]);
           setAskLine(r.question);
+        }
+        if (r.topic) {
+          saveOpening(`${roomId}#t`, [r.topic]);
+          setAskTopic(r.topic);
         }
       });
     }
@@ -359,7 +379,7 @@ export default function SeohwaPage({
   };
 
   // ── 01 신당 입장
-  if (!entered) return <SeohwaGate note="로그인 없이도 첫 질문을 할 수 있어요" onEntered={enter} />;
+  if (!entered) return <SeohwaGate note={getAccount().member ? SEOHWA_GATE_NOTE.member : SEOHWA_GATE_NOTE.anon} onEntered={enter} />;
 
   // ── 사주 한눈에 보기 / 생년월일 변경 (채팅에서 열고 채팅으로 돌아온다)
   if (view === 'saju' && birth) {
@@ -469,6 +489,8 @@ export default function SeohwaPage({
   }
   // 다른 상담사에게서 넘어온 방: 이미 보낸 고민을 다시 묻지 않고 오방기 추첨도 생략한다 (노션 1.3.1 「특수기능 첫 화면」)
   const handed = live.origin === 'handoff';
+  // 넘어온 곳에 따른 전용 첫인사. 정해진 문구가 없는 곳에서 왔으면 첫마디만 쓴다 (달 문구 생략)
+  const handLines = handed && live.parentId ? (SEOHWA_HANDOFF_LINES[store.getSession(live.parentId)?.character ?? ''] ?? null) : null;
   const offering = !handed && noUserYet && !obangSkip && !!obang?.offer && !obang.today;
   const drewHere = !!obang?.today && obangRoom === session.id;
   const oldest = [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0];
@@ -547,8 +569,8 @@ export default function SeohwaPage({
         birth={birth.input}
         onOpenSaju={() => setView('saju')}
         greetLines={[
-          ...(opening ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again]),
-          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, OBANG[obang.today.color].question] : handed ? [] : [askLine ?? SEOHWA_LINES.ask]),
+          ...(handed ? (handLines ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again]) : (opening ?? [firstRoom ? SEOHWA_LINES.first : SEOHWA_LINES.again])),
+          ...(offering ? [OBANG_LINES.offer] : drewHere && obang?.today ? [OBANG[obang.today.color].reading, obangQuestion(obang.today.color, askTopic)] : handed ? [] : [askLine ?? SEOHWA_LINES.ask]),
         ]}
         afterGreeting={
           offering ? (
@@ -615,7 +637,14 @@ export default function SeohwaPage({
             </div>
           ) : asksMarriage(lastUser) && !asksCompat(lastUser) ? (
             // 본인의 결혼운을 물었다: 요약 답 아래에 상세 풀이의 항목과 가격을 안내한다 (고르기 전에는 로그인·차감 없음)
-            <MarriageCard store={store} birth={birth.input} question={lastUser} onDraft={(text) => setInject((v) => ({ text, n: v.n + 1 }))} onCounsel={onHandoff ? (text) => onHandoff('hub-m', text) : undefined} />
+            <>
+              <MarriageCard store={store} birth={birth.input} question={lastUser} onDraft={(text) => setInject((v) => ({ text, n: v.n + 1 }))} onCounsel={onHandoff ? (text) => onHandoff('hub-m', text) : undefined} />
+              {asksMarriageWithPartner(lastUser) && (
+                <div className="chip-row" aria-label="두 사람의 궁합">
+                  <button onClick={() => setInject((v) => ({ text: MARRIAGE_COMPAT.draft, n: v.n + 1 }))}>{MARRIAGE_COMPAT.label}</button>
+                </div>
+              )}
+            </>
           ) : lastUser ? (
             // 재회·연애운·도화 답변 아래의 후속 질문 초안 (노션 서화 1.5.1 표)과, 결과 없이도 고를 수 있는 연애상담으로 이어가기 (1.6)
             <div className="chip-row" aria-label="이어서 물어볼 것">
