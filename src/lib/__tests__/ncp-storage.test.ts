@@ -690,10 +690,10 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
     expect((await say(t, room2, '서화한테 사주로 물어보고 싶어')).handoff).toBe('seohwa');
   });
 
-  it('넘겨받는 화면이 아직 없는 짝(성현·기훈·소영)은 횟수만 세고 제안하지 않는다', async () => {
+  it('넘겨받는 화면이 아직 없는 짝(이성현 → 진실우)은 횟수만 세고 제안하지 않는다', async () => {
     const t = await s.actor();
     await s.unlimited();
-    const room = await s.room(t, 'hub-m');
+    const room = await s.room(t, 'seonghyun');
     next.fit = true;
     next.requested = true;
     for (let i = 0; i < 5; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
