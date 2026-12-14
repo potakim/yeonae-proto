@@ -25,6 +25,8 @@ export const useMemories = (): MemoryItem[] =>
     () => items,
   );
 export const clearMemories = () => set([]);
+/** 지금 가진 사본에 이 캐릭터의 기억이 있는가 (상담 기억이 꺼져 있으면 사본이 비어 있다) */
+export const hasMemoryOf = (character: string): boolean => getSettings().memory.on && items.some((m) => m.character === character);
 
 export async function syncMemories(store: SessionStore): Promise<MemoryItem[]> {
   if (!getSettings().memory.on) {

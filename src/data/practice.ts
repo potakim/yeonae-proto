@@ -23,6 +23,9 @@ export const PRACTICE = {
   noteTitle: '상대 노트',
   /** 체험 한도 안내 */
   limit: '여기까지 연습한 내용은 저장해 뒀어요. 실제 답장이 오면 이 방에서 이어갈 수 있어요.',
+  /** 회원이 연습방에서 상담 한도에 닿았을 때 (노션 박소영 3.2) */
+  memberLimit: '여기까지 연습한 내용은 저장했어요. 내일 이 대화부터 다시 연습할 수 있어요.',
+  later: '실제 답장이 오면 이어서 하기',
   login: '로그인하면 연습을 이어갈 수 있어요. 로그인 뒤에는 상대 노트를 확정(2크레딧)한 다음 계속해요.',
 } as const;
 /** 제안 대사 예시 (모델에게 말투와 길이의 본보기로 준다) */
@@ -43,6 +46,8 @@ export const ADVICE = {
   free: (n: number) => `무료 조언 ${n}회 남음`,
   paid: '이번 조언은 일반 상담 1턴 사용',
   use: '이 문장 사용하기',
+  /** 조언으로 마지막 상담 턴을 쓰게 될 때 미리 알린다 (노션 상담사 3.2) */
+  lastTurn: '이 조언에 마지막 상담 턴을 쓰면 다음 연습 답변부터는 추가 이용이 필요해요.',
   suggestion: '추천 문장',
   /** 삭제 확인창 보조 문구 */
   keep: '남은 무료 조언과 적립 횟수는 유지돼요.',
@@ -83,3 +88,9 @@ export const noteFromDraft = (draft: string | null): NoteFields => {
   return { alias: parts[0] ?? '그 사람', relation: parts[1] ?? '', goal: parts[2] ?? '', tone: parts.slice(3).join(', ').slice(0, MAX_NOTE_FIELD), recent: '' };
 };
 export const practiceHeader = (counselorName: string, left: number) => `${counselorName} · AI 가상 대화 · 남은 체험 ${left}턴`;
+/**
+ * 회원 연습방 상단 (노션 일반 연애상담 BM 5절 예: '이성현 · 전남친과 대화 연습 · AI 가상 대화 · 남은 상담 6턴').
+ * 방 이름은 사용자가 정한 대화방 이름이다. 노트의 별칭을 가져오지 않는다. 남은 턴을 모르면 그 부분은 뺀다.
+ */
+export const practiceTitle = (counselorName: string, roomName: string, left: number | null) =>
+  [counselorName, roomName.trim(), 'AI 가상 대화', ...(left === null ? [] : [`남은 상담 ${left}턴`])].filter(Boolean).join(' · ');

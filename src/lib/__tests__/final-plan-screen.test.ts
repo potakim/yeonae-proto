@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { handleChat } from '../../../api/chat';
 import { CARD_INFO, EMPTY_MEMO, chatSystem, greetingOf } from '../ai/chat';
-import { PERSONAS } from '../ai/personas';
+import { PERSONAS, pick } from '../ai/personas';
+import { practiceTitle } from '../../data/practice';
 import { CHARACTERS, byId, visibleCharacters } from '../../data/characters';
 import { FIRST_CHIPS, REVISIT_CHIPS, counselChips } from '../../data/counsel-chips';
 import { CHARACTER_PROMPTS, EPISODES } from '../../../server/persona-v2/data';
@@ -29,7 +30,7 @@ describe('성별·나이를 묻지 않는다 → 호칭을 넘겨짚지 않는�
     expect(systems[2]).toContain('user_gender: 확인되지 않음');
     // 첫 인사도 호칭 없는 쪽을 쓴다
     expect(systems[2]).toContain('이렇게 인사하며 시작됐어: "무슨 일 있어요?"');
-    expect(systems[1]).toContain('이렇게 인사하며 시작됐어: "표정이 안 좋아 보이는데, 무슨 일 있어?"');
+    expect(systems[1]).toContain('이렇게 인사하며 시작됐어: "요즘 둘 사이에 자꾸 걸리는 일이 있어요? 풀 방법부터 같이 봐요."');
   });
 
   it('캐릭터를 지정하지 않고 성별도 없으면 기본 상담사는 김고은', () => {
@@ -50,7 +51,19 @@ describe('홈과 상담방 문구', () => {
     expect(Object.keys(FIRST_CHIPS).sort()).toEqual(['hub-f', 'hub-m', 'seonghyun', 'soeun']);
     for (const list of Object.values(FIRST_CHIPS)) expect(list).toHaveLength(3);
     expect(counselChips('hub-f', false)).toEqual(['내 마음을 잘 모르겠어', '아직도 그 사람이 생각나', '그냥 내 얘기 좀 들어줘']);
-    expect(counselChips('soeun', true)).toEqual(REVISIT_CHIPS);
+    expect(counselChips('hub-m', true)).toEqual(REVISIT_CHIPS);
+    // 상담 기억이 켜져 있고 관련 기록이 있을 때만 맥락 맞춤 칩 (노션 최종기획안 1.2)
+    expect(counselChips('hub-f', true, true)).toEqual(['어제보다 마음이 나아졌어', '다시 그 사람이 생각나', '지난번 이야기 이어가기']);
+    expect(counselChips('hub-m', true, true)).toEqual(['지난번에 정한 걸 해봤어요', '또 같은 문제로 싸웠어요', '새로운 문제가 생겼어요']);
+    expect(counselChips('seonghyun', true, true)).toEqual(['그 사람이 먼저 연락했어요', '새로운 행동이 신경 쓰여요', '지난번 이야기를 이어갈래요']);
+    expect(counselChips('soeun', true, true)).toEqual(['실제로 답장이 왔어', '지난 얘기 이어가기', '다른 고민이 생겼어']);
+    // 박소영은 연습 기록이 없으면 재방문이어도 첫 방문 칩 (노션 박소영 2.1)
+    expect(counselChips('soeun', true)).toEqual(FIRST_CHIPS.soeun);
+    expect(counselChips('hub-f', false, true)).toEqual(FIRST_CHIPS['hub-f']);
+    expect(practiceTitle('이성현', '전남친과 대화 연습', 6)).toBe('이성현 · 전남친과 대화 연습 · AI 가상 대화 · 남은 상담 6턴');
+    expect(practiceTitle('박소영', '', null)).toBe('박소영 · AI 가상 대화');
+    expect(pick(PERSONAS['hub-m'].greeting, null)).toBe('요즘 둘 사이에 자꾸 걸리는 일이 있어요? 풀 방법부터 같이 봐요.');
+    expect(pick(PERSONAS.soeun.greeting, 'female')).toBe('연락하기 전에 어떤 말을 꺼낼지 같이 생각해 봐요.');
     expect(REVISIT_CHIPS).toEqual(['다른 고민이 생겼어요', '마음을 정리하고 싶어요', '어떻게 말할까요?']);
     expect(counselChips('tarot', false)).toEqual([]);
     expect(counselChips('seohwa', true)).toEqual([]);

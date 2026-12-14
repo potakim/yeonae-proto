@@ -161,9 +161,10 @@ describe('페르소나 · 캐릭터 데이터', () => {
     expect(b).toContain('해석이나 다음 도움이 달라지는 질문 한 가지');
     expect(b).toContain('차단을 우회한 연락');
     expect(b).toContain('스스로를 누나·언니라고 부르지 않는다');
-    expect(pick(p.greeting, 'male')).toBe('오빠, 오늘은 제가 그냥 들어줄까요? 아니면 같이 머리 좀 굴려볼까요?');
-    expect(pick(p.greeting, 'female')).toBe('언니, 오늘은 제가 그냥 들어줄까요? 아니면 같이 머리 좀 굴려볼까요?');
-    expect(pick(p.greeting, null)).toBe('오늘은 제가 그냥 들어줄까요? 아니면 같이 머리 좀 굴려볼까요?');
+    // 상담방 첫 인사는 노션 최종기획안 1.2(02-5)의 문장 하나로 통일한다 (2026-12-14)
+    expect(pick(p.greeting, 'male')).toBe('연락하기 전에 어떤 말을 꺼낼지 같이 생각해 봐요.');
+    expect(pick(p.greeting, 'female')).toBe('연락하기 전에 어떤 말을 꺼낼지 같이 생각해 봐요.');
+    expect(pick(p.greeting, null)).toBe('연락하기 전에 어떤 말을 꺼낼지 같이 생각해 봐요.');
     // 반말 예시는 모두 '반말을 원한 경우'로 표시돼 있다
     for (const d of p.fewShots) if (!/요[.?]?"?$/.test(d.turns[0].assistant)) expect(d.context, d.turns[0].user).toContain('반말을 원한 경우');
     expect(p.fewShots.length).toBeGreaterThanOrEqual(8);
@@ -173,9 +174,9 @@ describe('페르소나 · 캐릭터 데이터', () => {
     expect(personaBlock(PERSONAS.seohwa)).toContain('답변 예시');
   });
 
-  it('첫 인사말은 노션 지정 문구 (11/25 개정) — 기훈은 남녀 공통, "연애하면서 행복해 보이더니"는 없다', () => {
+  it('첫 인사말은 노션 지정 문구 (최종기획안 1.2의 02-4, 2026-12-14 반영) — 기훈은 남녀 공통, "연애하면서 행복해 보이더니"는 없다', () => {
     const g = PERSONAS['hub-m'];
-    for (const x of ['male', 'female', null] as const) expect(pick(g.greeting, x)).toBe('표정이 안 좋아 보이는데, 무슨 일 있어?');
+    for (const x of ['male', 'female', null] as const) expect(pick(g.greeting, x)).toBe('요즘 둘 사이에 자꾸 걸리는 일이 있어요? 풀 방법부터 같이 봐요.');
     for (const id of ['hub-m', 'hub-f', 'seonghyun', 'soeun'] as const) for (const x of ['male', 'female', null] as const) expect(pick(PERSONAS[id].greeting, x)).not.toContain('행복해 보이');
   });
 

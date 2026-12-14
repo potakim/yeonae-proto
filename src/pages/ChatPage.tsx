@@ -3,12 +3,13 @@ import type { HubCharacter, Screen } from '../App';
 import { postApi } from '../lib/ai/client';
 import { CARD_INFO, TALK_SPLIT, joinTalk, splitTalk, strongCrisis, type Card, type ChatMemo } from '../lib/ai/chat';
 import MemorySheet from '../components/MemorySheet';
-import { rememberRoom } from '../lib/memory-client';
+import { hasMemoryOf, rememberRoom } from '../lib/memory-client';
+import { getSettings } from '../lib/settings-client';
 import { requestLogin, setAccount, useAccount, type Account } from '../lib/auth-client';
 import { LOGIN_ACTIONS, LOGIN_LINES, TURNS_LOGIN_LINE } from '../data/pricing';
 import HandoffConfirmSheet from '../components/HandoffConfirmSheet';
 import { HANDOFF_NOTE, handoffByTarget, handoffClosedLine } from '../data/handoff';
-import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, noteFromDraft, practiceHeader, type NoteFields } from '../data/practice';
+import { ADVICE, ADVICE_BUTTON, PRACTICE, PRACTICE_TRIAL, isPracticeCounselor, noteFromDraft, practiceHeader, practiceTitle, type NoteFields } from '../data/practice';
 import NoteSheet from '../components/NoteSheet';
 import { usePracticeUsage } from '../lib/practice-client';
 import type { TalismanState, TalismanSuggestRes } from '../components/TalismanOffer';
@@ -174,7 +175,12 @@ export default function ChatPage({
   const [error, setError] = useState<string | null>(null);
   // 일반 상담사 4명: 첫 말을 보내기 전에 고민 칩 3개를 보여 준다. 누르면 입력창에 문구만 채운다 (전송은 사용자가 한다).
   // 이 상담사와 예전에 이야기한 적이 있으면 재방문용 일반 칩을 쓴다 (맥락 맞춤 칩은 상담 기억 기능이 들어온 뒤)
-  const [chips] = useState(() => counselChips(persona.id, store.listSessions(character.id).some((s) => s.id !== session.id && s.messages.some((m) => m.role === 'user'))));
+  const [chips] = useState(() => {
+    const others = store.listSessions(character.id).filter((s) => s.id !== session.id);
+    // 맥락 맞춤 칩: 상담 기억이 켜져 있고 이 상담사의 기록이 있을 때만. 박소영은 이전 연습 기록이 있을 때만 (노션 박소영 2.1)
+    const record = getSettings().memory.on && (persona.id === 'soeun' ? others.some((s) => s.kind === 'practice' && s.messages.some((m) => m.role === 'user')) : hasMemoryOf(character.id));
+    return counselChips(persona.id, others.some((s) => s.messages.some((m) => m.role === 'user')), record);
+  });
   const noUserYet = msgs.filter((m) => m.role === 'user').length === 0;
   const endRef = useRef<HTMLDivElement>(null);
   // 방금 도착한 타로 해석 — 말풍선을 하나씩 순서대로 보여 준다 (6차 리뷰). 기록에서 다시 열 때는 한 번에 보인다
@@ -687,7 +693,8 @@ export default function ChatPage({
       <div className="chat-list">
         {practice ? (
           <div className="practice-head">
-            <strong>{account.member ? `${who} · AI 가상 대화` : practiceHeader(who, trial ?? PRACTICE_TRIAL)}</strong>
+            <strong>{account.member ? practiceTitle(who, session.title, turns?.left ?? null) : practiceHeader(who, trial ?? PRACTICE_TRIAL)}</strong>
+            {typeof usage?.advice === 'number' && <p className="hint">{ADVICE.free(usage.advice)}</p>}
             <p className="hint">{PRACTICE.notice}</p>
             <div className="practice-note">
               <span>{PRACTICE.noteTitle}</span>
@@ -934,7 +941,7 @@ export default function ChatPage({
           <div className="sheet login-sheet" role="dialog" aria-modal="true" aria-label="이용 조건 확인" onClick={(e) => e.stopPropagation()}>
             <p className="login-message">
               {turnPay.advice && turnPay.free
-                ? '무료 조언을 모두 썼어요. 이번 조언은 남은 상담 1턴을 써요.'
+                ? `무료 조언을 모두 썼어요. 이번 조언은 남은 상담 1턴을 써요.${turns?.left === 1 ? ` ${ADVICE.lastTurn}` : ''}`
                 : turnPay.credits < turnPay.price
                   ? `크레딧이 부족해요. 보유 ${turnPay.credits}크레딧 · 필요 ${turnPay.price}크레딧. 충전은 준비 중이에요.`
                   : `${turnPay.advice ? '무료 조언과 무료 턴을 모두 썼어요.' : '무료 턴을 모두 썼어요.'} 1턴에 ${turnPay.price}크레딧을 써요. 보유 ${turnPay.credits} → ${turnPay.credits - turnPay.price}크레딧`}
@@ -951,6 +958,15 @@ export default function ChatPage({
               >
                 {turnPay.advice && turnPay.free ? '1턴 쓰고 조언 받기' : `${turnPay.price}크레딧으로 이어가기`}
               </button>
+            )}
+            {/* 회원이 연습방에서 한도에 닿았을 때 (노션 박소영 3.2 · 최종기획안 1.8) */}
+            {practice && account.member && !turnPay.advice && (
+              <>
+                <p className="hint">{PRACTICE.memberLimit}</p>
+                <button className="btn-secondary" onClick={() => setTurnPay(null)}>
+                  {PRACTICE.later}
+                </button>
+              </>
             )}
             {/* 모두 소진: 다음 지급량과 시점을 흐린 글씨로 안내한다 (노션 최종기획안 「일반 상담」 한도 안내의 예시 문구) */}
             {canSwitch && !turnPay.advice && account.member && <p className="hint">내일 무료 상담 3턴이 다시 제공돼요</p>}
