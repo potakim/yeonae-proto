@@ -339,7 +339,7 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
                     </div>
                   );
                 })()}
-              {m.silwoo?.kind === 'report' && <Report meta={m.silwoo} last={i === msgs.length - 1 && !busy} onAsk={(t) => setInput(t)} onCounsel={() => (setOthers(false), setCounsel(summaryOf()))} onNew={() => void pickStart()} onClose={() => push(fixed('조사 결과는 보관함에 남겨 뒀어요. 대화방을 삭제하면 대화가 지워져요.', 'note'))} />}
+              {m.silwoo?.kind === 'report' && <Report meta={m.silwoo} last={m.silwoo === lastCase && !busy} onAsk={(t) => setInput(t)} onCounsel={() => (setOthers(false), setCounsel(summaryOf()))} onNew={() => void pickStart()} onClose={() => push(fixed('조사 결과는 보관함에 남겨 뒀어요. 대화방을 삭제하면 대화가 지워져요.', 'note'))} />}
               {m.silwoo?.kind === 'reply' && m.silwoo.counted && <p className="arca-foot">{m.silwoo.counted === 'explain' ? '이 보고서의 설명 1회를 썼어요' : `${m.silwoo.charged ?? 1}크레딧을 썼어요`}</p>}
               {m.silwoo?.kind === 'reply' && m.silwoo.offer === 'seohwa' && !m.silwoo.offerDone && i === msgs.length - 1 && !busy && (
                 <div className="arca-chips">
