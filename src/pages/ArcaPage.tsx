@@ -516,7 +516,7 @@ export default function ArcaPage({
         (() => {
           const r = findLast(msgs, (m) => m.arca?.kind === 'reading');
           const lines = (r?.content ?? '').split(/\n+/).filter(Boolean);
-          const q = msgs.filter((m) => m.role === 'user' && m.arca?.kind === 'question').slice(-2).map((m) => m.content).join(' ');
+          const q = findLast(msgs, (m) => m.role === 'user' && m.arca?.kind === 'question')?.content ?? '';
           return (
             <ArcaCounselSheet
               question={q}

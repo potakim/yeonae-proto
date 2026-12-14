@@ -1291,6 +1291,9 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect(offer.body).toMatchObject({ action: 'birthday', counted: null, follow: { freeLeft: 3 } });
     expect(offer.body!.reply.split('\n')).toEqual(['그렇게 느끼셨군요. 제 해석이 닿지 않았네요.', '당신의 별자리와 함께 읽어보고 싶어요. 생일을 알려주시겠어요?']);
     expect((await chat(freeRound, '그건 아닌 것 같아요', { birthdayDeclined: true })).body).toMatchObject({ action: 'none', counted: null });
+    // 모델이 동작을 빠뜨려도(반박인데 action none) 별자리가 없으면 생일 입력을 제안한다
+    follow = { intent: 'READING_DISSATISFACTION', action: 'none', reply: '아쉬우셨군요.' };
+    expect((await chat(freeRound, '별로 와닿지 않아요')).body).toMatchObject({ action: 'birthday', counted: null });
     follow = { intent: 'READING_DEEPEN', action: 'birthday', reply: '' };
     expect((await chat(freeRound, '더 깊이 읽어 주세요')).body!.reply).toBe('조금 더 깊이 읽어볼까요? 당신의 별자리까지 함께 살펴보면 이 카드가 상징하는 인연의 흐름을 다른 관점에서 읽어볼 수 있어요. 생일을 알려주시겠어요?');
     // 생일을 입력한 직후의 해석: 별자리를 서버가 계산해 넘기고 턴을 세지 않는다

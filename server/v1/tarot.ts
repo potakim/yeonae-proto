@@ -396,6 +396,9 @@ export function mountTarot(x: TarotMount): void {
     let action: ArcaAction = status === 'reading' && ARCA_ACTIONS.includes(out.data.action) ? out.data.action : 'none';
     // 별자리가 있거나 생일 입력을 거절했으면 생일을 다시 묻지 않는다
     if (action === 'birthday' && (zodiac || body.birthdayDeclined === true)) action = 'none';
+    // 반박·불만족·심층 리딩 요청인데 별자리가 없고 거절한 적도 없으면 생일 입력을 제안한다 (7.8 의 세 가지 트리거. 모델이 빠뜨려도 화면은 제안한다)
+    const wantsZodiac = intent === 'READING_DISAGREEMENT' || intent === 'READING_DISSATISFACTION' || intent === 'READING_DEEPEN';
+    if (status === 'reading' && action === 'none' && wantsZodiac && !zodiac && body.birthdayDeclined !== true && !submitted) action = 'birthday';
     let reply = bubblesOf(out.data.reply, 320).join('\n');
     if (action === 'birthday') reply = [reply, intent === 'READING_DEEPEN' ? ARCA_BIRTHDAY_DEEP_LINE : ARCA_BIRTHDAY_LINE].filter(Boolean).join('\n');
     if (!reply.trim() || /<\/?request|<\/?user_input|앱 연결 규칙/.test(reply)) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
