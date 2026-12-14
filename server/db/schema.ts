@@ -241,6 +241,8 @@ export const haeinCompares = pgTable('haein_compares', {
   actorId: uuid('actor_id').notNull(),
   mode: text('mode').notNull(),
   paid: integer('paid').notNull().default(0),
+  /** 유료 결과의 설명 1회를 썼는가 */
+  explainUsed: boolean('explain_used').notNull().default(false),
   contentEnc: bytea('content_enc').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
 });

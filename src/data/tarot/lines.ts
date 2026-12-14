@@ -38,3 +38,14 @@ export const ARCA_BIRTH = { title: '생일 알려주기', hint: '별자리를 �
 export const ARCA_COUNSEL = { open: '이 고민으로 상담하기', primary: '소영과 보낼 말 정하기', others: '다른 캐릭터와 대화하기', recommended: 'soeun' } as const;
 /** 서화로 이어가기 버튼과 기본 초안 (임시) */
 export const ARCA_COMPAT = { open: '서화에게 이어서 물어보기', send: '서화에게 보내기', draft: '그 사람과의 궁합이 궁금해요.' } as const;
+
+/** 추가 카드에 다시 쓰는 고민의 한도 (노션 아르카 7.6: 주제·관계·최근 상황·질문만 총 300자 이내, 오래된 상황부터 줄인다) */
+export const ARCA_COMPACT_MAX = 300;
+export function compactParts(parts: readonly string[], max = ARCA_COMPACT_MAX): string[] {
+  const out = parts.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const size = () => out.reduce((n, p) => n + p.length, 0);
+  // 가장 최근 문장(지금의 질문)은 남기고 오래된 것부터 뺀다
+  while (out.length > 1 && size() > max) out.shift();
+  if (out.length === 1 && out[0].length > max) out[0] = out[0].slice(-max);
+  return out;
+}

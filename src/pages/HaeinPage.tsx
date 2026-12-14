@@ -35,6 +35,7 @@ interface ChatRes {
   survey: string[];
   ending: boolean;
   charged: number | null;
+  counted?: 'explain' | null;
   turns: { left: number; credits: number };
 }
 const errOf = (e: unknown) => e as { code?: string | null; message?: string; data?: { price?: number; credits?: number } };
@@ -93,19 +94,33 @@ export default function HaeinPage({ character, session, onCounsel }: { character
 
   const history = () => list.current.filter((m) => m.haein?.kind !== 'note' && m.haein?.kind !== 'invite' && m.haein?.kind !== 'result' && m.haein?.kind !== 'test').map(({ role, content }) => ({ role, content }));
 
+  /**
+   * 유료 성향 비교 결과의 설명 1회 (노션 이해인 4.2): 가장 최근 비교 결과 뒤로 선생님의 답이 아직 없으면 그 결과의 ID 를 함께 보낸다.
+   * 한 번만 쓰는지는 서버가 정한다.
+   */
+  const explainFor = (): string | null => {
+    const all = list.current;
+    for (let i = all.length - 1; i >= 0; i--) {
+      const h = all[i].haein;
+      if (h?.kind === 'reply') return null;
+      if (h?.kind === 'compare') return h.compare && h.compare.charged > 0 ? h.compare.id : null;
+    }
+    return null;
+  };
+
   /** 선생님에게 묻는다. mode: 평소 상담 / 설문 응답 / 설문 건너뛰기. 보낼 말은 이미 대화에 올라가 있다 */
   const ask = async (mode: 'chat' | 'survey_answer' | 'survey_skip', sel: string | null, confirm = false) => {
     setLoading(true);
     setError(null);
     try {
-      const r = await feature?.<ChatRes>('POST', '/v1/haein/chat', { mode, messages: history(), userName: name || null, selected: sel, surveyShown: list.current.some((m) => m.haein?.survey?.length), ...(confirm ? { confirm: true } : {}) });
+      const r = await feature?.<ChatRes>('POST', '/v1/haein/chat', { mode, messages: history(), userName: name || null, selected: sel, surveyShown: list.current.some((m) => m.haein?.survey?.length), ...(confirm ? { confirm: true } : {}), ...(mode === 'chat' && explainFor() ? { compareId: explainFor() } : {}) });
       if (!r) throw new Error('서버에 연결되지 않았어요.');
       setPay(null);
       setTurns(r.turns);
       setAccount({ credits: r.turns.credits });
       const safe = r.category === 'safety';
       push(
-        { role: 'assistant', content: r.reply, ...(safe ? { safety: true } : {}), haein: { kind: 'reply', myLine: r.myLine, sayLine: r.sayLine, ...(r.survey.length ? { survey: r.survey } : {}), ...(mode === 'survey_answer' ? { latest: true } : {}) } },
+        { role: 'assistant', content: r.reply, ...(safe ? { safety: true } : {}), haein: { kind: 'reply', myLine: r.myLine, sayLine: r.sayLine, ...(r.survey.length ? { survey: r.survey } : {}), ...(mode === 'survey_answer' ? { latest: true } : {}), ...(r.counted === 'explain' ? { explained: true } : {}) } },
         // 대화를 마칠 뜻을 보일 때만 편지 초대와 봉투를 한 번 보인다
         ...(r.ending && !safe && !list.current.some((m) => m.haein?.kind === 'invite') ? [note(LETTER_INVITE, 'invite')] : []),
       );
@@ -259,6 +274,7 @@ export default function HaeinPage({ character, session, onCounsel }: { character
               {m.haein?.kind === 'reply' && (m.haein.myLine || m.haein.sayLine) && (
                 <div className="haein-lines">
                   {m.haein.latest && <span className="haein-tag">최신 설명 반영</span>}
+                  {m.haein.explained && <span className="haein-tag">성향 비교 결과의 설명 1회를 썼어요</span>}
                   {m.haein.myLine && (
                     <p>
                       <em>내 마음</em>

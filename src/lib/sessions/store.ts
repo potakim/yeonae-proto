@@ -84,6 +84,8 @@ export interface HaeinMeta {
   survey?: string[];
   surveyDone?: boolean;
   latest?: boolean;
+  /** reply: 유료 성향 비교 결과의 설명 1회로 답했다 (상담 턴을 쓰지 않았다) */
+  explained?: boolean;
   /** invite: 편지 본문과 평가 */
   letter?: string;
   rating?: 'up' | 'down';

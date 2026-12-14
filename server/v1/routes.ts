@@ -13,7 +13,7 @@ import { CARDS, MAX_CHARS, MAX_TURNS, TALK_SPLIT, sanitizeMemo, splitTalk, type 
 import { isPersonaId } from '../../src/lib/ai/personas.js';
 import { hashToken, looksLikeToken, newToken, open, openJson, seal, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings, talismans } from '../db/schema.js';
+import { actorSettings, actors, characterPrefs, memories, messages, obangDraws, requests, rooms, seohwaReadings, talismans, haeinCompares } from '../db/schema.js';
 import { talismanCreate } from '../../api/talisman.js';
 import { MAX_WISH, talismanOf } from '../../src/data/seohwa/talismans.js';
 import { COMPAT_PRICE, NOTE_CONFIRM_PRICE, NOTE_EDIT_PRICE, TALISMAN_PRICE, LOGIN_LINES } from '../../src/data/pricing.js';
@@ -680,15 +680,28 @@ export function createV1(options: V1Options) {
     const billable = mode === 'chat';
     const before = await haeinLeft(actorId);
     const confirm = body.confirm === true;
-    if (billable && !crisis && before.left <= 0 && (!confirm || before.credits < TURNS.price)) return turnBlocked(c, { reason: 'pay', price: TURNS.price, credits: before.credits });
+    // 유료 성향 비교 결과의 설명 1회: 그 결과 바로 뒤의 질문에 한 번, 상담 턴보다 먼저 쓴다 (노션 이해인 4.2)
+    let compare: typeof haeinCompares.$inferSelect | undefined;
+    if (billable && isUuid(body.compareId)) {
+      const [row] = await db.select().from(haeinCompares).where(and(eq(haeinCompares.id, body.compareId), eq(haeinCompares.actorId, actorId)));
+      if (row && row.paid > 0 && !row.explainUsed) compare = row;
+    }
+    if (billable && !crisis && !compare && before.left <= 0 && (!confirm || before.credits < TURNS.price)) return turnBlocked(c, { reason: 'pay', price: TURNS.price, credits: before.credits });
     if (rateLimited(c.req.raw, 'haein-chat', 20)) return fail(c, 429, '대화가 너무 빨라요. 잠깐 쉬었다 해요.');
     const call = resolveCaller(env, options.deps?.callModel);
     if (call instanceof Response) return new Response(call.body, { status: call.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
     const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
     const request = haeinRequest({ mode, userName: str(body.userName, 12), userType: str(body.userType, 8), selected: str(body.selected, 600), surveyShown: body.surveyShown === true });
+    // 설명에 쓸 비교 결과의 글 (사용자가 방금 본 결과). 새 사실을 더하지 않고 그 내용을 풀어 설명하게 한다
+    const compareNote = compare
+      ? (() => {
+          const x = openJson<{ items?: { id: string; difference: string; example: string }[]; closing?: string }>(keyring, compare.contentEnc, `haein_compares.content|${compare.id}`);
+          return `\n\n<compare_result>\n${JSON.stringify({ items: x.items ?? [], closing: x.closing ?? '' })}\n</compare_result>\n(앱) 사용자가 방금 본 '두 사람의 성향 비교' 결과다. 이 결과에 대한 질문이면 위 내용 안에서 풀어 설명한다.`;
+        })()
+      : '';
     const tail = mode === 'letter' ? '(앱) 지금까지의 대화로 상담 편지를 써 주세요.' : turnsList[turnsList.length - 1].content;
     const prior = mode === 'letter' ? (turnsList[turnsList.length - 1].role === 'user' ? [...turnsList, { role: 'assistant' as const, content: '네.' }] : turnsList) : turnsList.slice(0, -1);
-    const out = await callJson<HaeinOut>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: HAEIN_SYSTEM, history: prior, user: `${request}\n\n${tail}`, schema: haeinSchema, maxTokens: mode === 'letter' ? 1500 : 900 }, `haein-${mode}`);
+    const out = await callJson<HaeinOut>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: HAEIN_SYSTEM, history: prior, user: `${request}${compareNote}\n\n${tail}`, schema: haeinSchema, maxTokens: mode === 'letter' ? 1500 : 900 }, `haein-${mode}`);
     if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
     const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[#*`]/g, '').trim().slice(0, max) : '');
     const safe = out.data.category !== 'safety';
@@ -700,9 +713,17 @@ export function createV1(options: V1Options) {
       return c.json({ category: 'safety', reply: withSafetyNote(reply, cat ? safetyNote(cat, 'polite', lastUser) : ''), myLine: '', sayLine: '', survey: [], ending: false, charged: null, turns: before, promptVersion: HAEIN_PROMPT_VERSION });
     }
     let charged: number | null = null;
+    let counted: 'explain' | null = null;
     if (billable) {
       charged = await db.transaction(async (tx) => {
         await tx.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+        if (compare) {
+          const used = await tx.update(haeinCompares).set({ explainUsed: true }).where(and(eq(haeinCompares.id, compare.id), eq(haeinCompares.explainUsed, false))).returning({ id: haeinCompares.id });
+          if (used.length) {
+            counted = 'explain';
+            return 0;
+          }
+        }
         const free = await tx.update(actorSettings).set({ haeinTurns: sql`${actorSettings.haeinTurns} + 1` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.haeinTurns} < ${HAEIN_TURNS}`)).returning({ id: actorSettings.actorId });
         if (free.length) return 0;
         if (!confirm) return null;
@@ -711,7 +732,7 @@ export function createV1(options: V1Options) {
       });
     }
     const survey = mode === 'chat' && body.surveyShown !== true && Array.isArray(out.data.survey) ? out.data.survey.map((x) => clean(x, 24)).filter(Boolean).slice(0, 3) : [];
-    return c.json({ category: 'normal', reply, myLine: mode === 'letter' ? '' : clean(out.data.my_line, 120), sayLine: mode === 'letter' ? '' : clean(out.data.say_line, 120), survey, ending: mode === 'chat' && out.data.ending === true, charged, turns: await haeinLeft(actorId), promptVersion: HAEIN_PROMPT_VERSION });
+    return c.json({ category: 'normal', reply, myLine: mode === 'letter' ? '' : clean(out.data.my_line, 120), sayLine: mode === 'letter' ? '' : clean(out.data.say_line, 120), survey, ending: mode === 'chat' && out.data.ending === true, charged, counted, turns: await haeinLeft(actorId), promptVersion: HAEIN_PROMPT_VERSION });
   });
   v1.get('/haein/turns', async (c) => c.json(await haeinLeft(c.get('actorId'))));
 

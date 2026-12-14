@@ -115,7 +115,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 20개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql', '0018_tarot_products.sql', '0019_haein_compares.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql', '0018_tarot_products.sql', '0019_haein_compares.sql', '0020_haein_compare_explain.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'haein_compares', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_marriage', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -1768,5 +1768,30 @@ describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저�
     // 유형도 뚜렷하지 않고 분명하게 답한 문항도 없으면 팔지 않는다
     expect((await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mine: '검사에서 답한 연애 행동: 분명하게 답한 문항이 없음', mode: 'behavior', confirm: true })).body!.code).toBe('retest');
     expect((await s.call('GET', '/v1/haein/compares', t, undefined, h)).body!.items).toHaveLength(2);
+  });
+  it('유료 비교 결과의 설명 1회: 결과 바로 뒤의 질문에 한 번, 상담 턴보다 먼저 쓴다 (노션 이해인 4.2)', async () => {
+    const users: string[] = [];
+    const s = await setup(
+      async (args) => {
+        if (String(args.system).includes('두 사람의 성향 비교'))
+          return { text: JSON.stringify({ items: ['contact', 'affection', 'conflict'].map((id) => ({ id, difference: `${id} 에서 두 분은 속도가 달라요.`, example: '나는 이럴 때 이렇게 느껴.' })), closing: '세 가지 모두 속도의 차이예요.', safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        users.push(String(args.user));
+        return { text: JSON.stringify({ category: 'normal', reply: '연락 속도가 다르다는 건 이런 뜻이에요.', my_line: '', say_line: '', survey: [], ending: false, safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const post = (path: string, body?: unknown) => s.call('POST', path, t, body, h);
+    await post('/v1/dev/login');
+    const id = crypto.randomUUID();
+    await post('/v1/haein/compare', { id, mine: '성향 검사 결과: ENFJ · E 쪽(70%)', observations: { contact: '하루에 한두 번 짧게 답해요', affection: '말보다 챙겨 주는 편이에요', conflict: '말없이 혼자 정리해요' }, confirm: true });
+    const before = (await s.call('GET', '/v1/haein/turns', t, undefined, h)).body!.left as number;
+    const first = await post('/v1/haein/chat', { messages: [{ role: 'user', content: '연락 속도가 다르다는 게 무슨 뜻이에요?' }], compareId: id });
+    expect(first.body).toMatchObject({ charged: 0, counted: 'explain', turns: { left: before } }); // 상담 턴은 그대로
+    expect(users[0]).toContain('<compare_result>');
+    // 같은 결과로 두 번째부터는 상담 턴을 쓴다
+    const second = await post('/v1/haein/chat', { messages: [{ role: 'user', content: '그럼 애정 표현은요?' }], compareId: id });
+    expect(second.body).toMatchObject({ charged: 0, counted: null, turns: { left: before - 1 } });
+    expect(users[1]).not.toContain('<compare_result>');
   });
 });

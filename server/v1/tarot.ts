@@ -9,7 +9,7 @@ import type { Context, Hono } from 'hono';
 import { randomInt } from 'node:crypto';
 import { safetyNote, strongCrisis, withSafetyNote, type Category } from '../../src/lib/ai/chat.js';
 import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_FOLLOW_PRICE, TAROT_PRICE } from '../../src/data/pricing.js';
-import { ARCA_DAILY_TOPIC } from '../../src/data/tarot/lines.js';
+import { ARCA_DAILY_TOPIC, compactParts } from '../../src/data/tarot/lines.js';
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
@@ -166,7 +166,8 @@ export function mountTarot(x: TarotMount): void {
     if (had) return c.json({ round: dto(had), replayed: true });
     // 추가 카드·확장: 원본 회차의 고민을 그대로 이어 쓴다 (같은 고민을 다시 묻지 않는다). 새 고민을 보냈으면 그것을 쓴다
     const from = await own(actorId, typeof body.originId === 'string' ? body.originId : undefined);
-    const question = from?.confirmedAt ? [...partsOf(from), ...typed].slice(-MAX_PARTS) : typed;
+    // 추가 카드: 기존 고민을 300자 이내로 줄여 다시 쓴다. 넘치면 오래된 내용부터 줄인다 (노션 아르카 7.6)
+    const question = from?.confirmedAt ? [...compactParts(partsOf(from)), ...typed].slice(-MAX_PARTS) : typed;
     const attach = async (r: Round): Promise<Round> => {
       if (!question.length || r.questionEnc || r.confirmedAt) return r;
       const [next] = await db.update(tarotRounds).set({ questionEnc: sealJson(keyring, question, aadQ(r.id)) }).where(eq(tarotRounds.id, r.id)).returning();

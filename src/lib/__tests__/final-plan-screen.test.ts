@@ -98,3 +98,18 @@ describe('서화: 노션 전체 대조 보정 (2026-12-14)', () => {
     expect(MARRIAGE_COMPAT.label).toBe('두 사람의 결혼 궁합 보기');
   });
 });
+
+describe('아르카·이해인: 노션 전체 대조 보정 (2026-12-14)', () => {
+  it('추가 카드의 고민은 300자 이내로, 오래된 내용부터 줄인다', async () => {
+    const { compactParts } = await import('../../data/tarot/lines');
+    expect(compactParts(['그 사람이랑 썸 타는 중이야', '어제부터 답이 없어'])).toEqual(['그 사람이랑 썸 타는 중이야', '어제부터 답이 없어']);
+    const long = ['가'.repeat(200), '나'.repeat(150), '먼저 연락해도 될까?'];
+    expect(compactParts(long)).toEqual(['나'.repeat(150), '먼저 연락해도 될까?']);
+    expect(compactParts(['다'.repeat(400)])[0]).toHaveLength(300);
+  });
+  it('아르카 프로필은 노션 7.1 의 문구이고 카드 한 장이라고 쓰지 않는다', () => {
+    const t = byId('tarot')!;
+    expect(t.does.join(' ')).toBe('카드에 담긴 상징과 별자리의 흐름으로 당신의 인연을 읽어 드려요. 그 사람의 마음이 궁금한 날, 내 마음조차 알기 어려운 날, 저와 함께 카드를 펼쳐보시겠어요?');
+    expect(`${t.tagline} ${(t.chips ?? []).join(' ')}`).not.toContain('한 장');
+  });
+});
