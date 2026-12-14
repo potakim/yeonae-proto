@@ -767,7 +767,8 @@ export default function ChatPage({
                     </button>
                   </div>
                   <p className="hint">
-                    {PRACTICE.anonNote} 남은 체험 {trial ?? PRACTICE_TRIAL}턴.
+                    {/* 비로그인: 초안 임시 저장과 체험 한도. 회원: 새 방은 무료, 노트 확정·변경 저장은 유료 (노션 최종기획안 3.1) */}
+                    {account.member ? PRACTICE.memberNote : `${PRACTICE.anonNote} 남은 체험 ${trial ?? PRACTICE_TRIAL}턴.`}
                   </p>
                   {store.listSessions(character.id).some((x) => x.kind === 'practice') && <p className="hint">{PRACTICE.existing}</p>}
                 </div>

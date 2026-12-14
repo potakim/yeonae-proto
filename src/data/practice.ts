@@ -2,6 +2,8 @@
  * 박소영·이성현 대화 연습의 고정 문구와 한도 (노션 최종기획안 3.1, 일반 연애상담 07·09, 각 상담사 문서 3.1).
  * 문구는 노션 원문이다.
  */
+import { NOTE_CONFIRM_PRICE, NOTE_EDIT_PRICE } from './pricing';
+
 export const PRACTICE_COUNSELORS = ['soeun', 'seonghyun'] as const;
 export type PracticeCounselor = (typeof PRACTICE_COUNSELORS)[number];
 export const isPracticeCounselor = (v: unknown): v is PracticeCounselor => PRACTICE_COUNSELORS.includes(v as PracticeCounselor);
@@ -16,6 +18,8 @@ export const PRACTICE = {
   stay: '여기서 계속 이야기하기',
   /** 비로그인에게 칩 옆에 보이는 안내 */
   anonNote: '이 대화로 상대 노트 초안을 만들어 서버에 임시 저장해요. 남은 무료 대화 안에서 최대 2턴까지 연습할 수 있어요. 이후에는 로그인과 노트 유료 확정이 필요해요.',
+  /** 회원에게 칩 옆에 보이는 안내: 새 방은 무료, 노트 최초 확정·변경 저장은 유료 (노션 최종기획안 3.1. 문장은 임시) */
+  memberNote: `새 연습방을 여는 것은 무료예요. 상대 노트는 처음 확정할 때 ${NOTE_CONFIRM_PRICE}크레딧, 고쳐서 저장할 때마다 ${NOTE_EDIT_PRICE}크레딧을 써요.`,
   /** 기존 연습방이 있을 때 수락 전 안내 */
   existing: '새 연습방이 만들어져요. 기존 방은 대화 목록에서 이어갈 수 있어요',
   /** 연습방 안내: 실제 발송·정확한 예측이 아님 */
