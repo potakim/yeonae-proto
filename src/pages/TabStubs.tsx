@@ -83,6 +83,16 @@ export function MyTab() {
       .catch(() => {});
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 마이를 열 때와 로그인 상태가 바뀔 때
   }, [account.member]);
+  // 타로 결과 (서버 보관): 카드·방향·질문·날짜. 다시 여는 것은 무료다
+  const [tarots, setTarots] = useState<{ id: string; product: string; cards: { id: number; name: string; orientation: string; position: string }[]; question: string[]; reading: string | null; at: string }[]>([]);
+  useEffect(() => {
+    const f = (store as { feature?: <T>(m: 'GET', p: string) => Promise<T> | null }).feature;
+    void f
+      ?.call(store, 'GET', '/v1/tarot/rounds')
+      ?.then((r) => setTarots((r as { items: typeof tarots }).items ?? []))
+      .catch(() => {});
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 마이를 열 때와 로그인 상태가 바뀔 때
+  }, [account.member]);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const changeMemory = (on: boolean) => {
     setMemoryError(false);
@@ -121,7 +131,7 @@ export function MyTab() {
         </button>
         <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
           <span>보관함</span>
-          <span className="my-note">저장된 결과 {analyses.length + talismans.length}개</span>
+          <span className="my-note">저장된 결과 {analyses.length + talismans.length + tarots.length}개</span>
         </button>
         {open === 'vault' && (
           <div className="my-panel">
@@ -138,6 +148,22 @@ export function MyTab() {
                     <p>“{t.wish}”</p>
                     <p>{t.meaning}</p>
                     <p>{t.action}</p>
+                  </details>
+                ))}
+              </div>
+            )}
+            {tarots.length > 0 && (
+              <div className="memory-list">
+                <strong>타로</strong>
+                {tarots.map((t) => (
+                  <details key={t.id} className="memory-item">
+                    <summary>
+                      {t.cards.map((c) => `${c.name} ${c.orientation}`).join(' · ')} · {new Date(t.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}
+                    </summary>
+                    <p>“{t.question[t.question.length - 1] ?? ''}”</p>
+                    {(t.reading ?? '').split('\n').map((line, i) => (
+                      <p key={i}>{line}</p>
+                    ))}
                   </details>
                 ))}
               </div>

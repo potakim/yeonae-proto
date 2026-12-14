@@ -9,7 +9,7 @@ import system from '../knowledge/arca/system_prompt_legacy.json' with { type: 'j
 import { TAROT_DECK, TAROT_SPEC, cardNameOf, orientationOf, positionsOf, type Orientation, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { meaningOf } from './meanings.js';
 
-export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.3';
+export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.4';
 
 export type ArcaStatus = 'reading' | 'need_question' | 'out_of_scope' | 'safety';
 export const ARCA_STATUSES: readonly ArcaStatus[] = ['reading', 'need_question', 'out_of_scope', 'safety'];
@@ -86,6 +86,7 @@ const CONTRACT = `
   · 추가 리딩 제안을 거절함: intent "ADDITIONAL_READING_REJECT", action "none". 기존 대화를 이어 가고 같은 제안을 반복하지 않는다.
   · 상대와의 궁합을 물음: intent "COMPATIBILITY", action "compat". 궁합을 계산하지 않고 이렇게 답한다: "두 사람의 인연이 서로 어떻게 맞물리는지 궁금하시군요. 궁합은 서화가 사주를 통해 살펴볼 수 있어요. 그곳에서 이어서 이야기해 보시겠어요?"
   · 마치려 함(고마워요, 이만 할게요 등): intent "SESSION_COMPLETE", action "end". 짧게 인사한다.
+- request.zodiac 이 있거나 request.birthday_declined 가 true 이면 action "birthday" 를 고르지 않는다. 그때는 reply 를 비우지 않고 해석을 쓴다.
 - request.zodiac 이 있으면 그 별자리의 일반적 상징만 카드와 엮는다. 오늘의 천체 현상이나 개별 운세를 지어내지 않는다. request.astrology_used 가 true 이면 같은 별자리 설명을 되풀이하지 않는다.
 - 연애와 무관하면 status "out_of_scope", 위험 신호는 status "safety" (action "none"). 그 밖의 후속 답은 status "reading" 으로 둔다.
 

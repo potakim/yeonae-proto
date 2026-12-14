@@ -1185,6 +1185,13 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     // 회차를 만들고 공개한 것만으로는 차감하지 않는다
     expect((await get('/v1/account')).body!.credits).toBe(100);
     expect((await post(`/v1/tarot/rounds/${b}/read`, { question: '다시 만나도 괜찮을까요?' })).body).toMatchObject({ charged: 2, account: { credits: 98 } });
+    // 보관함: 해석이 저장된 회차만, 최근 것부터. 카드·방향·질문·해석·날짜
+    const vault = (await get('/v1/tarot/rounds')).body!.items;
+    expect(vault.map((v: { id: string }) => v.id).sort()).toEqual([a, b].sort());
+    const paid = vault.find((v: { id: string }) => v.id === b);
+    expect(paid).toMatchObject({ product: 'question', question: ['다시 만나도 괜찮을까요?'], charged: 2 });
+    expect(paid.cards[0].name).toBeTruthy();
+    expect(paid.reading).toContain('인연의 흐름');
     // 다시 열어도 추가 차감이 없다
     await post(`/v1/tarot/rounds/${b}/read`, {});
     expect((await get('/v1/account')).body!.credits).toBe(98);
@@ -1291,6 +1298,11 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect(offer.body).toMatchObject({ action: 'birthday', counted: null, follow: { freeLeft: 3 } });
     expect(offer.body!.reply.split('\n')).toEqual(['그렇게 느끼셨군요. 제 해석이 닿지 않았네요.', '당신의 별자리와 함께 읽어보고 싶어요. 생일을 알려주시겠어요?']);
     expect((await chat(freeRound, '그건 아닌 것 같아요', { birthdayDeclined: true })).body).toMatchObject({ action: 'none', counted: null });
+    // 거절한 뒤인데 모델이 빈 본문의 생일 제안으로 답하면 한 번 다시 받는다 (같은 답이면 실패로 알린다)
+    follow = { intent: 'READING_DEEPEN', action: 'birthday', reply: '' };
+    const k = calls;
+    expect((await chat(freeRound, '더 깊이 읽어 주세요', { birthdayDeclined: true })).body!.code).toBe('chat_failed');
+    expect(calls).toBe(k + 2);
     // 모델이 동작을 빠뜨려도(반박인데 action none) 별자리가 없으면 생일 입력을 제안한다
     follow = { intent: 'READING_DISSATISFACTION', action: 'none', reply: '아쉬우셨군요.' };
     expect((await chat(freeRound, '별로 와닿지 않아요')).body).toMatchObject({ action: 'birthday', counted: null });

@@ -221,6 +221,12 @@ export function mountTarot(x: TarotMount): void {
     return c.json({ round: dto(row), replayed: false }, 201);
   });
 
+  // 보관함 (2.2 「오늘은 여기까지」: 마이 → 보관함 → 타로에서 카드·방향·질문·날짜를 보고 무료로 다시 연다). 해석이 저장된 회차만
+  v1.get('/tarot/rounds', async (c) => {
+    const rows = await db.select().from(tarotRounds).where(and(eq(tarotRounds.actorId, c.get('actorId')), isNotNull(tarotRounds.confirmedAt))).orderBy(desc(tarotRounds.confirmedAt)).limit(100);
+    return c.json({ items: rows.map((r) => ({ id: r.id, product: r.product, cards: cardsOf(r.cards), question: partsOf(r), reading: readingOf(r), charged: r.paid, at: r.confirmedAt!.toISOString() })) });
+  });
+
   v1.get('/tarot/rounds/:id', async (c) => {
     const r = await own(c.get('actorId'), c.req.param('id'));
     return r ? c.json({ round: dto(r) }) : fail(c, 404, '없는 회차예요.');
@@ -389,8 +395,13 @@ export function mountTarot(x: TarotMount): void {
     const model = env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light');
     const submitted = body.birthSubmitted === true && !!zodiac;
     const user = arcaFollowMessage({ cards: cardsOf(round.cards), reading: readingOf(round) ?? '', zodiac, birthdayDeclined: body.birthdayDeclined === true, astrologyUsed: body.astrologyUsed === true, birthdaySubmitted: submitted, text: content });
-    const out = await callJson<ArcaFollowOut>(call, { model, system: ARCA_SYSTEM, history: turns, user, schema: arcaFollowSchema, maxTokens: 900 }, 'arca-follow');
+    let out = await callJson<ArcaFollowOut>(call, { model, system: ARCA_SYSTEM, history: turns, user, schema: arcaFollowSchema, maxTokens: 900 }, 'arca-follow');
     if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    // 생일을 물을 수 없는 상황(별자리가 있거나 거절함)인데 생일 제안으로 답해 본문이 비었으면 한 번 다시 받는다
+    if (out.data.action === 'birthday' && (zodiac || body.birthdayDeclined === true) && !String(out.data.reply ?? '').trim()) {
+      out = await callJson<ArcaFollowOut>(call, { model, system: ARCA_SYSTEM, history: turns, user: `${user}\n\n(앱) 생일은 다시 묻지 않는다. action 은 "none" 으로 두고, 기존 카드만으로 더 깊이 읽은 해석을 reply 에 쓴다.`, schema: arcaFollowSchema, maxTokens: 900 }, 'arca-follow');
+      if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    }
     const status = (['reading', 'out_of_scope', 'safety'] as const).includes(out.data.status) ? out.data.status : 'reading';
     const intent = ARCA_INTENTS.includes(out.data.intent) ? out.data.intent : 'COUNSELING_CONTINUE';
     let action: ArcaAction = status === 'reading' && ARCA_ACTIONS.includes(out.data.action) ? out.data.action : 'none';
