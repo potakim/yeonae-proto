@@ -1,0 +1,78 @@
+{
+  "phase": "SAMPLE | LOGIN_REQUIRED | PRIVACY_GUIDE | UPLOAD_PREVIEW | INSUFFICIENT_DATA | QUOTE_READY | AWAITING_CONFIRMATION | PAYMENT_PENDING | AUTHORIZED | ANALYZING | REPORT_READY | FOLLOWUP_CHAT | HANDOFF_REVIEW | ERROR | CANCELLED",
+  "auth": {"logged_in": false},
+  "upload": {
+    "types": ["kakao_txt", "screenshot"],
+    "participants_verified": false,
+    "period": null,
+    "valid_message_count": null,
+    "screenshot_count": null,
+    "excluded_items": [],
+    "comparable_core_metrics": [],
+    "analysis_eligible": false,
+    "data_quality": "unknown | insufficient | partial | sufficient"
+  },
+  "quote": {
+    "verified": false,
+    "tier": "small | normal | deep | oversized | null",
+    "promotion_active": false,
+    "tier_price_credits": null,
+    "benefit_type": "free_first | membership | credits | none",
+    "benefit_credits_applied": null,
+    "final_charge_credits": null,
+    "balance_before": null,
+    "balance_after": null,
+    "free_first_available": null,
+    "eligible_analyses_remaining": null
+  },
+  "transaction": {
+    "user_confirmed": false,
+    "payment_status": "not_needed | pending | confirmed | failed | cancelled | unknown",
+    "authorization_status": "pending | confirmed | rejected | unknown",
+    "analysis_request_status": "not_submitted | accepted | running | failed | complete",
+    "report_save_status": "not_started | pending | succeeded | failed"
+  },
+  "incoming_handoff": {
+    "source_character": null,
+    "source_room_id": null,
+    "user_confirmed_send": false,
+    "user_approved_question": null,
+    "user_approved_summary": null
+  },
+  "report_context": {
+    "customer_question": null,
+    "comparison_periods": [],
+    "comparison_verified": false,
+    "report_id": null,
+    "verified": false,
+    "period": null,
+    "timezone": null,
+    "metrics": [],
+    "sample_sizes": {},
+    "excluded_reasons": [],
+    "calculation_policy_version": null
+  },
+  "chat": {
+    "first_explanation_included": true,
+    "first_explanation_delivered": false,
+    "explanation_question_included": false,
+    "explanation_questions_remaining": 0,
+    "explanation_request_id": null,
+    "followup_turn_price_credits": null,
+    "followup_turn_authorized": false,
+    "intent_class": "record_grounded | abstract_beyond_record | mixed | action_advice | safety | unknown",
+    "remaining_intent": "abstract_beyond_record | action_advice | none",
+    "counselor_offer_declined": false,
+    "grounded_evidence_ids": [],
+    "seohwa_offer_allowed": false,
+    "seohwa_offer_shown": false,
+    "seohwa_offer_declined": false
+  },
+  "handoff": {
+    "destination_character": "seohwa | general_counselor | null",
+    "selected_counselor": null,
+    "user_approved_summary": null,
+    "user_confirmed_send": false,
+    "send_status": "not_sent | pending | sent | failed"
+  }
+}

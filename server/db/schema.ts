@@ -200,6 +200,22 @@ export const actorSettings = pgTable('actor_settings', {
   seohwaTurns: integer('seohwa_turns').notNull().default(0),
   /** 이해인 자유 상담 최초 3턴 중 쓴 수 */
   haeinTurns: integer('haein_turns').notNull().default(0),
+  /** 진실우: 계정당 첫 조사 무료를 썼는가 */
+  kakaoFreeUsed: boolean('kakao_free_used').notNull().default(false),
+});
+
+/** 진실우의 카톡 조사: 기기에서 집계한 숫자와 AI 해설 (원문 없음) */
+export const kakaoCases = pgTable('kakao_cases', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  roomRef: uuid('room_ref'),
+  tier: text('tier').notNull(),
+  validCount: integer('valid_count').notNull(),
+  benefit: text('benefit').notNull(),
+  paid: integer('paid').notNull().default(0),
+  explainUsed: boolean('explain_used').notNull().default(false),
+  contentEnc: bytea('content_enc').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
 });
 
 /** 상담사별 전용 4턴 중 쓴 수 */

@@ -31,6 +31,7 @@ import { safetyNote } from '../../src/lib/ai/chat.js';
 import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
 import { mountTarot } from './tarot.js';
+import { mountSilwoo } from './silwoo.js';
 import { createTurns } from './turns.js';
 import { HAEIN_LOGIN_LINE, HAEIN_TURNS, SEOHWA_TURNS, TURNS, TURNS_LOGIN_LINE } from '../../src/data/pricing.js';
 import { HAEIN_PROMPT_VERSION, HAEIN_SYSTEM, haeinRequest, haeinSchema, type HaeinMode, type HaeinOut } from '../haein/prompt.js';
@@ -712,6 +713,8 @@ export function createV1(options: V1Options) {
   });
   v1.get('/haein/turns', async (c) => c.json(await haeinLeft(c.get('actorId'))));
 
+  // ── 진실우 탐정 (견적·의뢰·리포트·후속 채팅)
+  mountSilwoo({ v1, db, keyring, env, now, deps: options.deps, isUuid, readBody, accountOf, loginRequired, paymentRequired });
   // ── 아르카 타로 (회차·추첨·해석·차감)
   mountTarot({ v1, db, keyring, env, now, deps: options.deps, isUuid, readBody, accountOf, loginRequired, paymentRequired });
 

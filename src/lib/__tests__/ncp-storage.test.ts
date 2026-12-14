@@ -113,11 +113,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 17개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 18개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -1542,5 +1542,111 @@ describe('/v1 이해인 선생님 자유 상담 (노션 이해인 3·4절)', () 
     expect((await s.call('GET', '/v1/haein/turns', t, undefined, h)).body).toEqual({ left: 0, credits: 99 });
     // 일반 상담 턴과 섞이지 않는다
     expect((await s.call('GET', '/v1/turns?character=hub-f', t, undefined, h)).body).toMatchObject({ dedicated: 4, shared: 3 });
+  });
+});
+
+describe('/v1 진실우 탐정: 견적·의뢰·리포트·후속 채팅 (노션 진실우 0·2·3절)', () => {
+  const h = { 'x-access-code': 'code' };
+  const stats = (valid: number, over: Record<string, unknown> = {}) => ({ period: { from: '2026-11-01', to: '2026-11-30', days: 30 }, valid, excluded: { others: 0, deleted: 2, noTime: 0 }, messages: { me: Math.floor(valid / 2), them: Math.floor(valid / 2) }, starts: { me: 12, them: 4 }, replies: { me: { n: 40, medianMin: 3 }, them: { n: 38, medianMin: 21 } }, questions: { me: 30, them: 9 }, lastMessage: { me: 3, them: 13 }, ...over });
+  const open = async () => {
+    let chat: Record<string, unknown> = { intent_class: 'record_grounded', remaining_intent: 'none', offer: 'none', safety_type: 'none', reply: '흠, 고객님. 선톡은 고객님이 12번, 상대방이 4번이에요.' };
+    let last = { system: '', user: '' };
+    let calls = 0;
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        last = { system: String(args.system), user: String(args.user) };
+        if (last.user.includes('"phase":"FOLLOWUP_CHAT"')) return { text: JSON.stringify(chat), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        return { text: JSON.stringify({ finding: '고객님이 먼저 말을 건 날이 더 많았어요.', evidence: ['선톡 16번 중 고객님 12번', '답장 중앙값 고객님 3분, 상대방 21분'], answer: '기록만 보면 그래요.', insight: '상대방은 답은 하지만 먼저 여는 일은 적은 편으로 읽혀요.', alternative: '바쁜 시기였을 수도 있어요.', unknown: '마음의 크기는 알 수 없어요.', questions: ['답장이 늦은 시간대가 있나요?', '최근에 달라졌나요?', '셋째'], safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    return { s, post: (path: string, body?: unknown) => s.call('POST', path, t, body, h), get: (path: string) => s.call('GET', path, t, undefined, h), setChat: (v: Record<string, unknown>) => (chat = { ...chat, ...v }), last: () => last, calls: () => calls };
+  };
+
+  it('견적: 로그인 뒤에만. 구간 경계(2,000/2,001 · 10,000/10,001 · 30,000/30,001)와 첫 조사 무료·심층 차액, 비교 지표가 없으면 의뢰 불가', async () => {
+    const { post } = await open();
+    expect((await post('/v1/kakao/quote', { stats: stats(6200) })).body).toMatchObject({ code: 'login_required', error: '내 카톡을 분석하려면 로그인이 필요해요' });
+    await post('/v1/dev/login');
+    const q = async (valid: number, over = {}) => (await post('/v1/kakao/quote', { stats: stats(valid, over) })).body!.quote;
+    expect(await q(2000)).toMatchObject({ eligible: true, tier: 'small', price: 2, benefit: 'free_first', charge: 0, comparable: ['starts', 'reply'] });
+    expect(await q(2001)).toMatchObject({ tier: 'normal', price: 4, charge: 0 });
+    expect(await q(10000)).toMatchObject({ tier: 'normal', charge: 0 });
+    expect(await q(10001)).toMatchObject({ tier: 'deep', price: 8, benefitApplied: 4, charge: 4, balanceBefore: 100, balanceAfter: 96 });
+    expect(await q(30000)).toMatchObject({ tier: 'deep' });
+    expect(await q(30001)).toMatchObject({ eligible: false, reason: 'oversized' });
+    // 대화 시작 합계 5회 미만이고 답장도 한쪽만 10회 이상이면 비교할 지표가 없다
+    expect(await q(500, { starts: { me: 2, them: 2 }, replies: { me: { n: 40, medianMin: 3 }, them: { n: 9, medianMin: null } } })).toMatchObject({ eligible: false, reason: 'insufficient', comparable: [] });
+    expect(await q(500, { starts: { me: 2, them: 2 } })).toMatchObject({ eligible: true, comparable: ['reply'] });
+    // 맞지 않는 값은 받지 않는다
+    expect((await post('/v1/kakao/quote', { stats: stats(100, { messages: { me: 90, them: 90 } }) })).body!.code).toBe('bad_stats');
+    expect((await post('/v1/kakao/quote', { stats: { valid: 'x' } })).body!.code).toBe('bad_stats');
+  });
+
+  it('의뢰: 첫 조사는 무료, 다음부터는 확인한 금액만. 리포트가 저장될 때 한 번 확정하고 같은 의뢰는 다시 만들지 않는다. 원문은 받지 않는다', async () => {
+    const { post, get, last, calls, s } = await open();
+    await post('/v1/dev/login');
+    const a = crypto.randomUUID();
+    const first = await post('/v1/kakao/cases', { id: a, stats: stats(6200), question: '나만 먼저 연락하는 걸까?', text: '원문은 무시된다' });
+    expect(first.status).toBe(201);
+    expect(first.body!.case).toMatchObject({ id: a, tier: 'normal', benefit: 'free_first', charged: 0, explainLeft: 0, question: '나만 먼저 연락하는 걸까?', report: { finding: '고객님이 먼저 말을 건 날이 더 많았어요.', answer: '기록만 보면 그래요.' } });
+    expect(first.body!.case.report.evidence).toHaveLength(2);
+    expect(first.body!.case.report.questions).toHaveLength(2);
+    // 시스템 메시지는 노션 프롬프트 원문으로 시작하고, 서버가 확인한 집계값과 질문만 넘긴다
+    expect(last().system.startsWith('당신은 ‘모두의 연애’의 AI 카카오톡 분석 탐정 ‘진실우’다.')).toBe(true);
+    expect(last().user).toContain('"phase":"REPORT_READY"');
+    expect(last().user).toContain('"customer_pct":75');
+    expect(last().user).toContain('나만 먼저 연락하는 걸까?');
+    expect(last().user).not.toContain('원문은 무시된다');
+    const n = calls();
+    expect((await post('/v1/kakao/cases', { id: a, stats: stats(6200) })).body).toMatchObject({ replayed: true });
+    expect(calls()).toBe(n);
+    // 두 번째 조사: 확인 전에는 만들지 않는다
+    const b = crypto.randomUUID();
+    const ask = await post('/v1/kakao/cases', { id: b, stats: stats(1500) });
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'payment_required', price: 2, credits: 100 });
+    expect(calls()).toBe(n);
+    const paid = await post('/v1/kakao/cases', { id: b, stats: stats(1500), confirm: true, charge: 2 });
+    expect(paid.body).toMatchObject({ case: { tier: 'small', benefit: 'credits', charged: 2, explainLeft: 1 }, account: { credits: 98 } });
+    expect((await post('/v1/kakao/cases', { id: crypto.randomUUID(), stats: stats(500, { starts: { me: 1, them: 1 }, replies: { me: { n: 3, medianMin: null }, them: { n: 2, medianMin: null } } }), confirm: true })).body!.code).toBe('insufficient');
+    expect((await get('/v1/kakao/cases')).body!.items.map((x: { id: string }) => x.id).sort()).toEqual([a, b].sort());
+    const raw = (await s.client.query<{ content_enc: Uint8Array }>(`select content_enc from kakao_cases where id = '${a}'`)).rows[0];
+    expect(Buffer.from(raw.content_enc).toString('utf8')).not.toContain('먼저');
+  });
+
+  it('후속 채팅: 유료 보고서의 설명 1회 → 1크레딧 확인. 서화 소개와 상담사 추천, 안전 대화는 차감하지 않고 한 번 거절한 추천은 다시 하지 않는다', async () => {
+    const { post, setChat, last, calls } = await open();
+    await post('/v1/dev/login');
+    const free = crypto.randomUUID();
+    await post('/v1/kakao/cases', { id: free, stats: stats(6200) });
+    // 무료 보고서: 설명 1회가 없다 → 확인 전에는 모델을 부르지 않는다
+    const n = calls();
+    const ask = await post(`/v1/kakao/cases/${free}/chat`, { content: '답장이 늦은 편인가요?' });
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ price: 1 });
+    expect(calls()).toBe(n);
+    expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '답장이 늦은 편인가요?', confirm: true })).body).toMatchObject({ intent: 'record_grounded', counted: 'credit', charged: 1, account: { credits: 99 } });
+    expect(last().user).toContain('"phase":"FOLLOWUP_CHAT"');
+    expect(last().user).toContain('"seohwa_offer_allowed":true');
+    // 기록 밖 질문: 서화를 한 번 소개하고 차감하지 않는다. 이미 보였거나 거절했으면 다시 권하지 않는다
+    setChat({ intent_class: 'abstract_beyond_record', remaining_intent: 'abstract_beyond_record', offer: 'seohwa', reply: '아~ 하, 고객님. 이런 얘기는 제 전문이 아닌데요.' });
+    expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '우리 인연일까요?', confirm: true })).body).toMatchObject({ offer: 'seohwa', counted: null, account: { credits: 99 } });
+    expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '우리 인연일까요?', confirm: true, seohwaDeclined: true })).body).toMatchObject({ offer: 'none', counted: null });
+    expect(last().user).toContain('"seohwa_offer_allowed":false');
+    setChat({ intent_class: 'action_advice', remaining_intent: 'action_advice', offer: 'counselor', reply: '그건 이성현 쪽이 잘 봐요.' });
+    expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '뭐라고 답장할까요?', confirm: true })).body).toMatchObject({ offer: 'counselor', counted: null });
+    expect((await post(`/v1/kakao/cases/${free}/chat`, { content: '뭐라고 답장할까요?', confirm: true, counselorDeclined: true })).body!.offer).toBe('none');
+    // 유료 보고서: 기존 결과 설명 1회를 먼저 쓴다
+    setChat({ intent_class: 'record_grounded', remaining_intent: 'none', offer: 'none', reply: '선톡은 고객님이 더 많아요.' });
+    const paid = crypto.randomUUID();
+    await post('/v1/kakao/cases', { id: paid, stats: stats(1500), confirm: true });
+    expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '선톡 비율을 다시 설명해 주세요' })).body).toMatchObject({ counted: 'explain', charged: 0 });
+    expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '하나 더요' })).status).toBe(402);
+    // 위험 신호는 모델 없이 안전 안내
+    const m = calls();
+    expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '죽고 싶어요' })).body).toMatchObject({ intent: 'safety', counted: null });
+    expect(calls()).toBe(m);
   });
 });
