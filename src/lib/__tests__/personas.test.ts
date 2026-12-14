@@ -181,7 +181,7 @@ describe('페르소나 · 캐릭터 데이터', () => {
 
   it('채팅 캐릭터는 모두 존재하는 페르소나를 가리킨다', () => {
     // 이해인 선생님은 전용 방(HaeinPage)과 전용 프롬프트를 쓴다
-    for (const c of CHARACTERS.filter((c) => c.screen === 'chat' && c.id !== 'teacher')) expect(c.persona && isPersonaId(c.persona)).toBe(true);
+    for (const c of CHARACTERS.filter((c) => c.screen === 'chat' && c.id !== 'teacher' && c.id !== 'detective')) expect(c.persona && isPersonaId(c.persona)).toBe(true);
   });
 
   it('홈에는 최종기획안의 8명만 보이고, 성별에 따라 순서가 바뀌지 않는다 (2026-12-13)', () => {
@@ -279,10 +279,11 @@ describe('채팅 프롬프트 — 캐릭터별 형식·범위·사용자 설정'
 });
 
 describe('탐정 캐릭터', () => {
-  it('카톡 분석 섹션에 보이고 전용 화면으로 간다. 여사친은 홈에서 내렸다', () => {
+  it('카톡 분석 섹션에 보이고 전용 방으로 간다. 여사친은 홈에서 내렸다', () => {
     const d = byId('detective')!;
     expect(d.category).toBe('kakao');
-    expect(d.screen).toBe('detective');
+    expect(d.screen).toBe('chat');
+    expect(d.placeholder).toBeUndefined();
     expect(byId('yeosachin')!.screen).toBe('kakao'); // 여사친은 그대로
     const ids = visibleCharacters().map((c) => c.id);
     expect(ids).toContain('detective');

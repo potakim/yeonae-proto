@@ -7,6 +7,7 @@ import PersonalityPage from './pages/PersonalityPage';
 import ChatPage from './pages/ChatPage';
 import ArcaPage from './pages/ArcaPage';
 import HaeinPage from './pages/HaeinPage';
+import SilwooPage from './pages/SilwooPage';
 import CompatPage from './pages/CompatPage';
 import KakaoPage from './pages/KakaoPage';
 import DetectivePage from './pages/DetectivePage';
@@ -232,7 +233,13 @@ function Shell() {
       openSession(teacher, s);
       return;
     }
-    if (target !== 'seohwa') return; // 다른 짝은 해당 기능을 만들 때 연다
+    if (target === 'detective') {
+      // 이성현 → 진실우: 확인한 고민은 탐정 방에 '고객님의 질문'으로 남기고, 첫 소견에서 먼저 답한다. 카톡 자료는 그 방에서 로그인 뒤 고른다
+      const d = byId('detective');
+      if (d) openSession(d, store.createSession({ character: d.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
+      return;
+    }
+    if (target !== 'seohwa') return;
     setHandoffBack({ character: current, session });
     openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
   };
@@ -293,7 +300,7 @@ function Shell() {
   })();
 
   // 채팅 엔진은 공용, 페르소나(프롬프트)는 캐릭터별 — 허브 카드 '소개받기'로 들어오면 current 가 없으므로 성별 허브
-  const chatCharacter = current?.persona || current?.id === 'teacher' ? current! : hubOf(hub);
+  const chatCharacter = current?.persona || current?.id === 'teacher' || current?.id === 'detective' ? current! : hubOf(hub);
   // chat 화면은 항상 openSession 을 거쳐 들어온다 (렌더 중 세션 생성 금지)
   const chatSession = screen === 'chat' ? session : null;
   const title = current ? nameOf(current, hub) : screen === 'saju' ? nameOf(seohwa, hub) : '모두의 연애';
@@ -391,7 +398,24 @@ function Shell() {
             }}
           />
         )}
-        {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && chatCharacter.id !== 'teacher' && (
+        {/* 진실우 탐정의 방 (카톡 조사 의뢰 → 리포트 → 후속 질문) */}
+        {screen === 'chat' && chatSession && chatCharacter.id === 'detective' && (
+          <SilwooPage
+            key={chatSession.id}
+            character={chatCharacter}
+            session={chatSession}
+            starter={starter}
+            onCounsel={(id, text) => {
+              const c = byId(id);
+              if (!c) return;
+              const s = store.createSession({ character: c.id, title: '새 상담', origin: 'handoff', memo: memoForNew(store.listAnalyses()) });
+              store.setDraft(s.id, text);
+              openSession(c, s);
+            }}
+            onSeohwa={(text) => openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: chatSession.id, memo: memoForNew(store.listAnalyses()) }), text)}
+          />
+        )}
+        {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && chatCharacter.id !== 'teacher' && chatCharacter.id !== 'detective' && (
           <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}

@@ -53,7 +53,7 @@ export const HANDOFFS: readonly Handoff[] = [
     stay: '성현이랑 계속 이야기하기',
     send: '진실우 탐정에게 보내기',
     cancel: '취소하고 성현과 계속하기',
-    ready: false,
+    ready: true,
   },
   {
     from: 'hub-m',

@@ -48,6 +48,25 @@ export interface StoredMsg {
   arca?: ArcaMeta;
   /** 이해인: 이 말풍선의 역할 (pages/HaeinPage) */
   haein?: HaeinMeta;
+  /** 진실우: 이 말풍선의 역할 (pages/SilwooPage). 카톡 원문은 저장하지 않는다 — 집계값과 해설만 */
+  silwoo?: SilwooMeta;
+}
+export interface SilwooMeta {
+  kind: 'greet' | 'sample' | 'question' | 'guide' | 'preview' | 'quote' | 'note' | 'report' | 'ask' | 'reply';
+  /** preview·quote·report: 기기에서 집계한 숫자 */
+  stats?: unknown;
+  quote?: unknown;
+  /** report: 저장된 조사 */
+  caseId?: string;
+  report?: unknown;
+  question?: string | null;
+  charged?: number;
+  benefit?: string;
+  tier?: string;
+  /** reply: 추천(seohwa·counselor)과 집계 */
+  offer?: string;
+  offerDone?: boolean;
+  counted?: string | null;
 }
 export interface HaeinMeta {
   /** greet 첫인사 · test 검사 요청 · result 검사 결과 · ask 내가 보낸 고민 · reply 선생님 답 · pick 설문에서 고른 보기 · skip 설문 건너뛰기 · invite 편지 초대 · note 화면 안내 */

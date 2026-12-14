@@ -690,14 +690,14 @@ describe('/v1 같은 고민 4회 → 특수기능 제안 (노션 최종기획안
     expect((await say(t, room2, '서화한테 사주로 물어보고 싶어')).handoff).toBe('seohwa');
   });
 
-  it('넘겨받는 화면이 아직 없는 짝(이성현 → 진실우)은 횟수만 세고 제안하지 않는다', async () => {
+  it('이성현 → 진실우: 직접 요청하면 바로 카톡 분석을 제안한다 (노션 진실우 3.2)', async () => {
     const t = await s.actor();
     await s.unlimited();
     const room = await s.room(t, 'seonghyun');
     next.fit = true;
     next.requested = true;
-    for (let i = 0; i < 5; i += 1) expect((await say(t, room)).handoff).toBeUndefined();
-    expect(await state(room)).toMatchObject({ count: 5, shown: false });
+    expect((await say(t, room)).handoff).toBe('detective');
+    expect(await state(room)).toMatchObject({ shown: true });
   });
 });
 

@@ -4904,3 +4904,62 @@ button.chart-cell {
   font-weight: 700;
   color: var(--brand-pink);
 }
+
+/* 진실우 탐정: 의뢰서·리포트 카드 */
+.silwoo-card {
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.silwoo-card p,
+.silwoo-card ul {
+  margin: 0;
+}
+.silwoo-card ul {
+  padding-left: 18px;
+}
+.silwoo-card h4 {
+  margin: 10px 0 0;
+  font-size: 15px;
+}
+.silwoo-card em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.silwoo-card dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+}
+.silwoo-card dt {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.silwoo-card dd {
+  margin: 0;
+}
+.silwoo-card details summary {
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.silwoo-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.silwoo-file {
+  text-align: center;
+  cursor: pointer;
+}
