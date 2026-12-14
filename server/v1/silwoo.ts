@@ -8,7 +8,7 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { safetyNote, strongCrisis, withSafetyNote, type Category } from '../../src/lib/ai/chat.js';
-import { FREE_FIRST_CREDITS, KAKAO_FOLLOW_PRICE, KAKAO_TIER, SILWOO_LINES, comparableOf, tierOf, type SilwooStats } from '../../src/lib/kakao/silwoo.js';
+import { FREE_FIRST_CREDITS, KAKAO_FOLLOW_PRICE, KAKAO_TIER, MIN_REPLY_SAMPLES, SILWOO_LINES, comparableOf, definitionOf, tierOf, type SilwooSpan, type SilwooStats } from '../../src/lib/kakao/silwoo.js';
 import { openJson, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import { actorSettings, kakaoCases } from '../db/schema.js';
@@ -68,7 +68,30 @@ export function parseStats(raw: unknown): SilwooStats | null {
   if (!from || !to || days === null || valid === null || !messages || !starts || !questions || !lastMessage || !me || !them) return null;
   // 서로 맞지 않는 값은 받지 않는다: 두 사람의 메시지 합은 유효 메시지 수를 넘을 수 없고, 선톡·답장 수는 메시지 수를 넘을 수 없다
   if (messages.me + messages.them > valid || starts.me + starts.them > valid || me.n > messages.me || them.n > messages.them || from > to) return null;
-  return { period: { from, to, days }, valid, excluded: ex, messages, starts, replies: { me, them }, questions, lastMessage };
+  // 기간 비교(선택): 두 구간의 날짜가 분석 기간 안에 있고 숫자가 전체보다 크지 않을 때만 받는다. 어긋나면 비교만 버린다
+  const span = (p: unknown): SilwooSpan | null => {
+    const x = (p ?? {}) as Record<string, any>;
+    const f = day(x.from);
+    const t = day(x.to);
+    const m = pair(x.messages);
+    const st = pair(x.starts);
+    const rm = reply(x.replies?.me);
+    const rt = reply(x.replies?.them);
+    if (!f || !t || !m || !st || !rm || !rt || f > t || f < from || t > to) return null;
+    if (m.me > messages.me || m.them > messages.them || st.me > starts.me || st.them > starts.them || rm.n > me.n || rt.n > them.n) return null;
+    return { from: f, to: t, messages: m, starts: st, replies: { me: { n: rm.n, medianMin: rm.n >= MIN_REPLY_SAMPLES ? rm.medianMin : null }, them: { n: rt.n, medianMin: rt.n >= MIN_REPLY_SAMPLES ? rt.medianMin : null } } };
+  };
+  let recent: SilwooStats['recent'] = null;
+  if (o.recent) {
+    const last = span(o.recent.last);
+    const prev = span(o.recent.prev);
+    if (last && prev && prev.to < last.from) {
+      const a = comparableOf(last);
+      const metrics = comparableOf(prev).filter((k) => a.includes(k));
+      if (metrics.length) recent = { last, prev, metrics };
+    }
+  }
+  return { period: { from, to, days }, valid, excluded: ex, messages, starts, replies: { me, them }, questions, lastMessage, recent };
 }
 
 export function mountSilwoo(x: SilwooMount): void {
@@ -194,6 +217,9 @@ export function mountSilwoo(x: SilwooMount): void {
     const explain = row.paid > 0 && !row.explainUsed;
     const crisis = strongCrisis(content);
     if (crisis) return c.json({ intent: 'safety', offer: 'none', reply: withSafetyNote('고객님, 방금 하신 말이 마음에 걸려요. 지금 스스로를 해칠 생각이 드시나요?', safetyNote('crisis', 'polite', content)), charged: null, counted: null, account });
+    // 지표의 뜻·세는 기준을 묻는 말: 정해 둔 설명으로 답하고 차감하지 않는다 (노션 0.2·3절)
+    const definition = definitionOf(content);
+    if (definition) return c.json({ intent: 'definition', offer: 'none', reply: definition, charged: null, counted: null, account });
     if (!explain && (!confirm || account.credits < KAKAO_FOLLOW_PRICE)) return x.paymentRequired(c, KAKAO_FOLLOW_PRICE, account.credits);
     if (rateLimited(c.req.raw, 'kakao-chat', 20)) return fail(c, 429, '대화가 너무 빨라요. 잠깐 쉬었다 해요.');
     const saved = contentOf(row);

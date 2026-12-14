@@ -113,6 +113,14 @@ export interface WeekRow {
   replies: Pair<number>;
 }
 
+export interface RecentSpan {
+  from: string;
+  to: string;
+  messages: Pair<number>;
+  initiations: Pair<number>;
+  replies: Pair<{ n: number; medianMin: number | null }>;
+}
+export const RECENT_DAYS = 7;
 export interface KakaoReport {
   version: string;
   scope: {
@@ -180,6 +188,11 @@ export interface KakaoReport {
     replyMedianMin: Pair<number | null>;
     replies: Pair<number>;
   } | null;
+  /**
+   * 같은 자료 안의 기간 비교: 분석 기간의 마지막 7일과 그 직전 7일 (노션 진실우 2.5).
+   * 분석 기간이 14일에 못 미쳐 두 구간이 온전히 들어가지 않으면 null.
+   */
+  recent: { last: RecentSpan; prev: RecentSpan } | null;
   /** 탐정의 한마디 — 숫자를 문장으로 옮긴 것 (판정 없음) */
   comments: string[];
 }
@@ -356,6 +369,16 @@ export function buildReport(raw: RawMessage[], opts: ReportOptions): KakaoReport
     previous = { from: prevFrom, to: prevTo, messages: x.messages, initiations: x.initiations, replyMedianMin: pair((who) => x.reply[who].medianMin), replies: pair((who) => x.reply[who].n) };
   }
 
+  // 최근 7일과 직전 7일 — 두 구간이 분석 기간 안에 온전히 들어갈 때만
+  let recent: KakaoReport['recent'] = null;
+  if (days >= RECENT_DAYS * 2) {
+    const span = (a: string, b: string): RecentSpan => {
+      const x = window(convs, a, b, gapMin);
+      return { from: a, to: b, messages: x.messages, initiations: x.initiations, replies: pair((who) => ({ n: x.reply[who].n, medianMin: x.reply[who].medianMin })) };
+    };
+    recent = { last: span(addDays(to, -(RECENT_DAYS - 1)), to), prev: span(addDays(to, -(RECENT_DAYS * 2 - 1)), addDays(to, -RECENT_DAYS)) };
+  }
+
   const report: Omit<KakaoReport, 'comments'> = {
     version: KAKAO_REPORT_VERSION,
     scope: { me: opts.me, them: opts.them, from, to, days, gapHours, analyzed: total, text: text.length, media: total - text.length, excluded, fileFrom, fileTo },
@@ -398,6 +421,7 @@ export function buildReport(raw: RawMessage[], opts: ReportOptions): KakaoReport
     },
     weekly,
     previous,
+    recent,
   };
   return { ...report, comments: buildComments(report) };
 }

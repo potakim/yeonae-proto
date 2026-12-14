@@ -6,7 +6,7 @@ import { strongCrisis } from '../lib/ai/chat';
 import { getAccount, requestLogin, setAccount, useAccount, type Account } from '../lib/auth-client';
 import { parseKakaoExport, type ParsedChat } from '../lib/kakao/parse';
 import { addDays, buildReport } from '../lib/kakao/report';
-import { GAP_HOURS, KAKAO_MAX_BYTES, KAKAO_TIER, MIN_REPLY_SAMPLES, MIN_STARTS, SILWOO_LINES, comparableOf, fmtMinutes, pctOf, statsOf, type SilwooStats } from '../lib/kakao/silwoo';
+import { GAP_HOURS, KAKAO_MAX_BYTES, KAKAO_TIER, MIN_REPLY_SAMPLES, MIN_STARTS, SILWOO_LINES, comparableOf, fmtMinutes, pct1, pctOf, statsOf, type SilwooStats } from '../lib/kakao/silwoo';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type Session, type SilwooMeta, type StoredMsg } from '../lib/sessions/store';
 
@@ -213,7 +213,7 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
       if (!r) throw new Error('서버에 연결되지 않았어요.');
       if (r.account) setAccount(r.account);
       setPay(null);
-      push({ role: 'assistant', content: r.reply, ...(r.intent === 'safety' ? { safety: true } : {}), silwoo: { kind: 'reply', offer: r.offer, counted: r.counted, charged: r.charged ?? 0 } });
+      push({ role: 'assistant', content: r.reply, ...(r.intent === 'safety' ? { safety: true } : {}), silwoo: { kind: 'reply', offer: r.offer, counted: r.intent === 'definition' ? 'definition' : r.counted, charged: r.charged ?? 0 } });
     } catch (e) {
       const x = errOf(e);
       if (x.code === 'payment_required' || x.code === 'insufficient_credits') setPay({ price: x.data?.price ?? 1, credits: x.data?.credits ?? 0, content });
@@ -303,10 +303,22 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
                         <dd>
                           삭제된 메시지 {stats.excluded.deleted}건 · 시각 불명 {stats.excluded.noTime}건
                         </dd>
+                        {q.eligible && cmp.length === 1 ? (
+                          // 비교 지표가 하나만 기준을 채웠다: 제공하는 것과 빼는 것을 나눠 보여 준다 (노션 2.1)
+                          <>
+                            <dt>이번 조사에 넣는 단서</dt>
+                            <dd>{cmp[0] === 'starts' ? '선톡 비율' : '답장 시간 비교'} · 대화량 · 물음표 메시지</dd>
+                            <dt>빼는 단서</dt>
+                            <dd>{cmp[0] === 'starts' ? `답장 시간 비교 (답장 ${stats.replies.me.n}건·${stats.replies.them.n}건, 각 ${MIN_REPLY_SAMPLES}건 이상 필요)` : `선톡 비율 (대화 시작 ${stats.starts.me + stats.starts.them}회, 합계 ${MIN_STARTS}회 이상 필요)`}</dd>
+                          </>
+                        ) : (
+                          <>
                         <dt>볼 수 있는 단서</dt>
-                        <dd>
-                          선톡 비율 {cmp.includes('starts') ? '가능' : `자료 부족(대화 시작 ${stats.starts.me + stats.starts.them}회)`} · 답장 시간 비교 {cmp.includes('reply') ? '가능' : `자료 부족(답장 ${stats.replies.me.n}·${stats.replies.them.n}회)`}
-                        </dd>
+                            <dd>
+                              선톡 비율 {cmp.includes('starts') ? '가능' : `자료 부족(대화 시작 ${stats.starts.me + stats.starts.them}회)`} · 답장 시간 비교 {cmp.includes('reply') ? '가능' : `자료 부족(답장 ${stats.replies.me.n}·${stats.replies.them.n}회)`}
+                            </dd>
+                          </>
+                        )}
                         {q.eligible && (
                           <>
                             <dt>조사 구간</dt>
@@ -326,13 +338,13 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
                           {q.eligible &&
                             ((q.balanceAfter ?? 0) >= 0 ? (
                               <button className="btn-primary" onClick={() => void order(i)}>
-                                조사 의뢰하기
+                                {cmp.length === 1 ? '이대로 분석하기' : '조사 의뢰하기'}
                               </button>
                             ) : (
                               <p className="error">크레딧이 부족해요. 충전은 준비 중이에요.</p>
                             ))}
                           <button className="btn-secondary" onClick={() => (parsed ? setUpload(true) : void pickStart())}>
-                            {q.eligible ? '조사 범위 변경하기' : '자료 더 추가하기'}
+                            {q.eligible && cmp.length > 1 ? '조사 범위 변경하기' : '자료 더 추가하기'}
                           </button>
                         </div>
                       )}
@@ -340,7 +352,7 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
                   );
                 })()}
               {m.silwoo?.kind === 'report' && <Report meta={m.silwoo} last={m.silwoo === lastCase && !busy} onAsk={(t) => setInput(t)} onCounsel={() => (setOthers(false), setCounsel(summaryOf()))} onNew={() => void pickStart()} onClose={() => push(fixed('조사 결과는 보관함에 남겨 뒀어요. 대화방을 삭제하면 대화가 지워져요.', 'note'))} />}
-              {m.silwoo?.kind === 'reply' && m.silwoo.counted && <p className="arca-foot">{m.silwoo.counted === 'explain' ? '이 보고서의 설명 1회를 썼어요' : `${m.silwoo.charged ?? 1}크레딧을 썼어요`}</p>}
+              {m.silwoo?.kind === 'reply' && m.silwoo.counted && <p className="arca-foot">{m.silwoo.counted === 'definition' ? '집계 기준 설명은 무료예요' : m.silwoo.counted === 'explain' ? '이 보고서의 설명 1회를 썼어요' : `${m.silwoo.charged ?? 1}크레딧을 썼어요`}</p>}
               {m.silwoo?.kind === 'reply' && m.silwoo.offer === 'seohwa' && !m.silwoo.offerDone && i === msgs.length - 1 && !busy && (
                 <div className="arca-chips">
                   <button onClick={() => setSeohwa(T.seohwaDraft)}>서화에게 인연 물어보기</button>
@@ -565,8 +577,22 @@ function Numbers({ stats }: { stats: SilwooStats }) {
           답장 시간을 짧은 순으로 놓았을 때 가운데 값이에요. 한 사람이 연달아 보낸 말의 마지막부터 상대의 첫 답까지를 재고, {GAP_HOURS}시간 넘는 공백은 뺐어요. 사람마다 {MIN_REPLY_SAMPLES}건 이상일 때만 보여요.
         </p>
       </details>
+      {stats.recent && (
+        <>
+          <h4>최근 7일과 그 전 7일</h4>
+          {[stats.recent.prev, stats.recent.last].map((p, i) => (
+            <p key={p.from}>
+              {i === 0 ? '직전 7일' : '최근 7일'} ({p.from.slice(5)} ~ {p.to.slice(5)}):{' '}
+              {stats.recent!.metrics.includes('starts') && `선톡 고객님 ${p.starts.me}번 · 상대방 ${p.starts.them}번`}
+              {stats.recent!.metrics.length === 2 && ' / '}
+              {stats.recent!.metrics.includes('reply') && `답장 고객님 ${fmtMinutes(p.replies.me.medianMin)}(${p.replies.me.n}건) · 상대방 ${fmtMinutes(p.replies.them.medianMin)}(${p.replies.them.n}건)`}
+            </p>
+          ))}
+          <p className="hint">두 구간 모두 표본 기준을 채운 지표만 견줬어요. 숫자의 차이일 뿐, 마음이 변했다는 뜻은 아니에요.</p>
+        </>
+      )}
       <p className="hint">
-        물음표가 들어간 메시지: 고객님 {stats.questions.me}건 · 상대방 {stats.questions.them}건 (물음표 없는 질문은 빠질 수 있어요)
+        물음표가 들어간 메시지: 고객님 {stats.questions.me}건({pct1(stats.questions.me, stats.messages.me) ?? 0}%) · 상대방 {stats.questions.them}건({pct1(stats.questions.them, stats.messages.them) ?? 0}%) · 각자 보낸 메시지 중 비율이에요 (물음표 없는 질문은 빠질 수 있어요)
       </p>
     </div>
   );
@@ -581,6 +607,16 @@ function Report({ meta, last, onAsk, onCounsel, onNew, onClose }: { meta: Silwoo
       <p className="hint">
         분석 기간 {stats.period.from} ~ {stats.period.to} · 유효 메시지 {stats.valid.toLocaleString('ko-KR')}개 · {KAKAO_TIER[meta.tier as 'small' | 'normal' | 'deep']?.label} · {meta.charged ? `${meta.charged}크레딧을 썼어요` : '첫 조사 무료'}
       </p>
+      <details>
+        <summary>집계 기준 보기</summary>
+        <p className="hint">
+          유효 메시지 {stats.valid.toLocaleString('ko-KR')}개 · 대화 시작 합계 {stats.starts.me + stats.starts.them}회(비율은 {MIN_STARTS}회 이상일 때) · 답장 표본 고객님 {stats.replies.me.n}건 · 상대방 {stats.replies.them.n}건(중앙값은 각 {MIN_REPLY_SAMPLES}건 이상일 때)
+        </p>
+        <p className="hint">
+          뺀 것: 삭제된 메시지 {stats.excluded.deleted}건 · 시각을 알 수 없는 줄 {stats.excluded.noTime}건 · 다른 참여자 {stats.excluded.others}건. 입장·퇴장 같은 안내 줄도 세지 않아요.
+        </p>
+        <p className="hint">사진·이모티콘·파일은 메시지 한 건으로 대화량에 세고, 물음표는 글 메시지에서만 세요. {GAP_HOURS}시간 넘는 공백 뒤의 첫 메시지는 새 대화의 시작으로 세고 답장 표본에서는 빼요.</p>
+      </details>
       <h4>진실우의 첫 소견</h4>
       {meta.question && r.answer && (
         <p>
