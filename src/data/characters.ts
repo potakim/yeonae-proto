@@ -305,7 +305,7 @@ export const CHARACTERS: Character[] = [
       { icon: 'send', label: '제가 먼저 연락해도 될까요?' },
       { icon: 'refresh', label: '다시 만나도 괜찮을까요?' },
     ],
-    pricing: '하루 1장 무료 · 추가 뽑기 2크레딧',
+    pricing: '오늘의 연애운 매일 1장 무료 · 자유 질문 첫 1장 무료, 이후 1장 2크레딧',
     image: 'tarot',
     emoji: '🃏',
     bg: 'var(--avatar-violet)',

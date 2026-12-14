@@ -111,11 +111,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 14개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 15개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -1076,5 +1076,197 @@ describe('/v1 설정: 상담 기억과 선톡 받기 (노션 최종기획안 1.9
     await s.call('PUT', '/v1/characters/hub-f/proactive', t, { on: false });
     await s.call('DELETE', '/v1/me', t);
     expect((await s.raw.rows('select (select count(*) from actor_settings)::int + (select count(*) from character_prefs)::int as n'))[0].n).toBe(0);
+  });
+});
+
+describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노션 아르카 1·3·5절)', () => {
+  const h = { 'x-access-code': 'code' };
+  const uuid = () => crypto.randomUUID();
+  type Mode = 'reading' | 'need_question' | 'out_of_scope' | 'safety' | 'wrong_card' | 'broken';
+  let mode: Mode = 'reading';
+  let calls = 0;
+  let lastUser = '';
+  const open = async () => {
+    mode = 'reading';
+    calls = 0;
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        lastUser = String(args.user);
+        const req = JSON.parse(lastUser.split('<request>\n')[1].split('\n</request>')[0]) as { stage: string; cards?: { name: string; orientation: string }[] };
+        if (mode === 'broken') return { text: '{oops', stop: 'end_turn', usage: { input: 1, output: 1 } };
+        if (mode !== 'reading' && mode !== 'wrong_card') return { text: JSON.stringify({ status: mode, cards: [], safety_type: mode === 'safety' ? 'self_harm' : 'none', reply: mode === 'need_question' ? '어떤 관계에서 마음이 쓰이는지 한 가지만 더 알려 줄래요?' : mode === 'out_of_scope' ? '저는 연애 고민을 카드로 읽어 드려요.' : '당신이 방금 한 말이 마음에 걸려요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        if (req.stage === 'check') return { text: JSON.stringify({ status: 'reading', cards: [], safety_type: 'none', reply: '' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        const cards = mode === 'wrong_card' ? [{ name: '없는 카드', orientation: '정방향' }] : req.cards!.map((x) => ({ name: x.name, orientation: x.orientation }));
+        return { text: JSON.stringify({ status: 'reading', cards, safety_type: 'none', reply: '붙잡는 마음과 놓고 싶은 마음이 함께 있는 것 같아요.\n인연의 흐름에서는 생각과 직감의 기운이 엇갈리는 것으로 읽을 수 있어요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const post = (path: string, body?: unknown) => s.call('POST', path, t, body, h);
+    const get = (path: string) => s.call('GET', path, t, undefined, h);
+    return { s, t, post, get };
+  };
+
+  it('비로그인은 질문 확인·회차 생성·공개·해석을 모두 받지 않는다 (모델도 부르지 않는다)', async () => {
+    const { post } = await open();
+    const id = uuid();
+    for (const [path, body] of [['/v1/tarot/check', { parts: ['헤어질까 고민하고 있어요'] }], ['/v1/tarot/rounds', { id, product: 'daily' }], [`/v1/tarot/rounds/${id}/reveal`, {}], [`/v1/tarot/rounds/${id}/read`, { question: '헤어질까 고민하고 있어요' }]] as const) {
+      const r = await post(path, body);
+      expect(r.status).toBe(403);
+      expect(r.body).toMatchObject({ code: 'login_required', error: '질문을 보내려면 토스 로그인이 필요해요' });
+    }
+    expect(calls).toBe(0);
+  });
+
+  it('오늘의 연애운: 공개 전에는 카드를 주지 않고, 다시 공개해도 같은 카드다. 해석이 저장될 때 한 번만 쓰이고 그날은 다시 만들 수 없다', async () => {
+    const { post, get, s } = await open();
+    await post('/v1/dev/login');
+    expect((await get('/v1/tarot/state')).body).toMatchObject({ daily: { used: false }, firstFree: true, follow: { freeLeft: 5 }, prices: { question: 2, three: 6, five: 10, extend: 4 } });
+    const id = uuid();
+    const made = await post('/v1/tarot/rounds', { id, product: 'daily' });
+    expect(made.status).toBe(201);
+    expect(made.body!.round).toMatchObject({ id, product: 'daily', pick: 1, of: 5, revealed: false, cards: [], lines: [], benefit: 'daily_free', price: 0, done: false });
+    // 공개 전 해석 요청은 받지 않는다
+    expect((await post(`/v1/tarot/rounds/${id}/read`, { question: '헤어질까 고민하고 있어요' })).body!.code).toBe('not_revealed');
+    const shown = (await post(`/v1/tarot/rounds/${id}/reveal`)).body!.round;
+    expect(shown.cards).toHaveLength(1);
+    expect(shown.cards[0].id).toBeGreaterThanOrEqual(0);
+    expect(shown.cards[0].id).toBeLessThan(78);
+    expect(shown.lines[0]).toContain(`${shown.cards[0].name} ${shown.cards[0].orientation}을 뽑으셨네요.`);
+    expect((await post(`/v1/tarot/rounds/${id}/reveal`)).body!.round.cards).toEqual(shown.cards);
+    // 다른 ID 로 다시 만들어도 확정 전에는 같은 회차를 돌려준다 (새로 뽑지 않는다)
+    expect((await post('/v1/tarot/rounds', { id: uuid(), product: 'daily' })).body!.round).toMatchObject({ id, revealed: true });
+    // 질문 없이 해석을 청하면 받지 않는다
+    expect((await post(`/v1/tarot/rounds/${id}/read`, {})).body!.code).toBe('no_question');
+    const read = await post(`/v1/tarot/rounds/${id}/read`, { question: '헤어질까 고민하고 있어요' });
+    expect(read.body).toMatchObject({ status: 'reading', charged: 0, benefit: 'daily_free', replayed: false, account: { credits: 100 } });
+    expect(read.body!.reply.split('\n')).toHaveLength(2);
+    expect(lastUser).toContain('"stage":"reading"');
+    expect(lastUser).toContain('"product":"daily"');
+    expect(lastUser).toContain('헤어질까 고민하고 있어요');
+    // 다시 열면 저장된 결과를 그대로, 모델을 부르지 않는다
+    const before = calls;
+    expect((await post(`/v1/tarot/rounds/${id}/read`, {})).body).toMatchObject({ replayed: true, reply: read.body!.reply, charged: 0 });
+    expect(calls).toBe(before);
+    expect((await get(`/v1/tarot/rounds/${id}`)).body!.round).toMatchObject({ done: true, reading: read.body!.reply, question: ['헤어질까 고민하고 있어요'] });
+    // 같은 날에는 다시 만들 수 없고, 한국 자정이 지나면 다시 열린다
+    const again = await post('/v1/tarot/rounds', { id: uuid(), product: 'daily' });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'daily_used', nextAt: '2026-12-11T15:00:00.000Z' });
+    expect((await get('/v1/tarot/state')).body!.daily.used).toBe(true);
+    s.clock.t = new Date('2026-12-11T15:00:01.000Z');
+    expect((await post('/v1/tarot/rounds', { id: uuid(), product: 'daily' })).status).toBe(201);
+    // 저장한 본문은 암호화돼 있다
+    const raw = (await s.client.query<{ question_enc: Uint8Array; reading_enc: Uint8Array }>(`select question_enc, reading_enc from tarot_rounds where id = '${id}'`)).rows[0];
+    expect(Buffer.from(raw.question_enc).toString('utf8')).not.toContain('헤어질까');
+    expect(Buffer.from(raw.reading_enc).toString('utf8')).not.toContain('인연');
+  });
+
+  it('자유 질문: 계정 최초 1장은 무료, 그다음은 비용을 확인한 요청만 회차를 만들고 저장될 때 2크레딧을 쓴다', async () => {
+    const { post, get } = await open();
+    await post('/v1/dev/login');
+    const a = uuid();
+    expect((await post('/v1/tarot/rounds', { id: a, product: 'question', question: '그 사람도 저한테 관심이 있을까요?' })).body!.round).toMatchObject({ benefit: 'first_free', price: 0, question: ['그 사람도 저한테 관심이 있을까요?'] });
+    await post(`/v1/tarot/rounds/${a}/reveal`);
+    // 접수한 질문이 있으면 다시 보내지 않아도 읽는다
+    expect((await post(`/v1/tarot/rounds/${a}/read`, {})).body).toMatchObject({ status: 'reading', charged: 0, benefit: 'first_free' });
+    expect((await get('/v1/tarot/state')).body!.firstFree).toBe(false);
+    const b = uuid();
+    const askPay = await post('/v1/tarot/rounds', { id: b, product: 'question' });
+    expect(askPay.status).toBe(402);
+    expect(askPay.body).toMatchObject({ code: 'payment_required', price: 2, credits: 100 });
+    expect((await get(`/v1/tarot/rounds/${b}`)).status).toBe(404);
+    expect((await post('/v1/tarot/rounds', { id: b, product: 'question', confirm: true })).body!.round).toMatchObject({ benefit: 'credits', price: 2 });
+    await post(`/v1/tarot/rounds/${b}/reveal`);
+    // 회차를 만들고 공개한 것만으로는 차감하지 않는다
+    expect((await get('/v1/account')).body!.credits).toBe(100);
+    expect((await post(`/v1/tarot/rounds/${b}/read`, { question: '다시 만나도 괜찮을까요?' })).body).toMatchObject({ charged: 2, account: { credits: 98 } });
+    // 다시 열어도 추가 차감이 없다
+    await post(`/v1/tarot/rounds/${b}/read`, {});
+    expect((await get('/v1/account')).body!.credits).toBe(98);
+  });
+
+  it('보완 요청·범위 밖·안전 안내·해석 실패는 무료분과 크레딧을 쓰지 않고 같은 카드를 유지한다', async () => {
+    const { post, get } = await open();
+    await post('/v1/dev/login');
+    const id = uuid();
+    await post('/v1/tarot/rounds', { id, product: 'question' });
+    const cards = (await post(`/v1/tarot/rounds/${id}/reveal`)).body!.round.cards;
+    mode = 'need_question';
+    expect((await post(`/v1/tarot/rounds/${id}/read`, { question: '그냥 요즘 좀 그래요' })).body).toMatchObject({ status: 'need_question', charged: null });
+    mode = 'broken';
+    const broken = await post(`/v1/tarot/rounds/${id}/read`, {});
+    expect(broken.status).toBe(502);
+    expect(broken.body).toMatchObject({ error: '카드를 읽지 못했어요', code: 'read_failed' });
+    mode = 'wrong_card';
+    const wrong = await post(`/v1/tarot/rounds/${id}/read`, {});
+    expect(wrong.status).toBe(502);
+    mode = 'out_of_scope';
+    expect((await post(`/v1/tarot/rounds/${id}/read`, { question: '이번 달 주식 어떻게 될까요?' })).body!.status).toBe('out_of_scope');
+    expect((await get('/v1/tarot/state')).body!.firstFree).toBe(true);
+    expect((await get(`/v1/tarot/rounds/${id}`)).body!.round).toMatchObject({ done: false, cards, lastStatus: 'out_of_scope' });
+    // 범위 밖 안내 뒤에 보낸 글은 새 고민으로 읽고, 보완 답변은 앞의 고민에 잇는다
+    mode = 'need_question';
+    await post(`/v1/tarot/rounds/${id}/read`, { question: '연락 문제예요' });
+    mode = 'reading';
+    const ok = await post(`/v1/tarot/rounds/${id}/read`, { question: '남자친구가 답장이 늦어요' });
+    expect(ok.body).toMatchObject({ status: 'reading', charged: 0 });
+    expect(ok.body!.cards.map((x: { id: number }) => x.id)).toEqual(cards.map((x: { id: number }) => x.id));
+    expect((await get(`/v1/tarot/rounds/${id}`)).body!.round.question).toEqual(['연락 문제예요', '남자친구가 답장이 늦어요']);
+    // 위험 신호가 분명한 글은 모델을 부르지 않고 안전 안내로 답한다
+    const s2 = uuid();
+    await post('/v1/tarot/rounds', { id: s2, product: 'three', confirm: true });
+    await post(`/v1/tarot/rounds/${s2}/reveal`);
+    const before = calls;
+    const safe = await post(`/v1/tarot/rounds/${s2}/read`, { question: '요즘은 죽고 싶다는 생각만 들어요' });
+    expect(safe.body).toMatchObject({ status: 'safety', charged: null });
+    expect(safe.body!.reply).toContain('당신이 방금 한 말이 마음에 걸려요.');
+    expect(calls).toBe(before);
+    expect((await get('/v1/account')).body!.credits).toBe(100);
+  });
+
+  it('3장·5장은 중복 없이 뽑고 자리 주제를 붙인다. 확장은 첫 카드를 유지하고 2장만 더한다', async () => {
+    const { post } = await open();
+    await post('/v1/dev/login');
+    const five = uuid();
+    expect((await post('/v1/tarot/rounds', { id: five, product: 'five' })).body).toMatchObject({ code: 'payment_required', price: 10 });
+    expect((await post('/v1/tarot/rounds', { id: five, product: 'five', confirm: true })).body!.round).toMatchObject({ pick: 5, of: 7, count: 5 });
+    const shown = (await post(`/v1/tarot/rounds/${five}/reveal`)).body!.round;
+    expect(new Set(shown.cards.map((x: { id: number }) => x.id)).size).toBe(5);
+    expect(shown.cards.map((x: { position: string }) => x.position)).toEqual(['지금의 상황', '내 마음', '상대의 기운', '걸리는 것', '다가오는 흐름']);
+    expect(shown.lines).toHaveLength(5);
+    expect((await post(`/v1/tarot/rounds/${five}/read`, { question: '다시 만나도 괜찮을까요?' })).body).toMatchObject({ charged: 10, account: { credits: 90 } });
+    expect(lastUser).toContain('"reply_max":900');
+    // 확장: 정상 저장된 자유 질문 한 장에만
+    const base = uuid();
+    await post('/v1/tarot/rounds', { id: base, product: 'question', question: '그 사람 마음이 궁금해요' });
+    const ext0 = uuid();
+    expect((await post('/v1/tarot/rounds', { id: ext0, product: 'extend', originId: base, confirm: true })).body!.code).toBe('not_extendable');
+    const first = (await post(`/v1/tarot/rounds/${base}/reveal`)).body!.round.cards[0];
+    await post(`/v1/tarot/rounds/${base}/read`, {});
+    const ext = uuid();
+    expect((await post('/v1/tarot/rounds', { id: ext, product: 'extend', originId: base })).body).toMatchObject({ code: 'payment_required', price: 4 });
+    const made = (await post('/v1/tarot/rounds', { id: ext, product: 'extend', originId: base, confirm: true })).body!.round;
+    expect(made).toMatchObject({ pick: 2, of: 5, count: 3, kept: 1, question: ['그 사람 마음이 궁금해요'] });
+    expect(made.cards).toHaveLength(1);
+    expect(made.cards[0]).toMatchObject({ id: first.id, reversed: first.reversed });
+    const opened = (await post(`/v1/tarot/rounds/${ext}/reveal`)).body!.round;
+    expect(opened.cards).toHaveLength(3);
+    expect(opened.cards[0].id).toBe(first.id);
+    expect(opened.lines).toHaveLength(2);
+    expect((await post(`/v1/tarot/rounds/${ext}/read`, {})).body).toMatchObject({ charged: 4, account: { credits: 86 } });
+    expect((await post('/v1/tarot/rounds', { id: uuid(), product: 'extend', originId: base, confirm: true })).body!.code).toBe('already_extended');
+  });
+
+  it('카드를 고르기 전의 질문 확인: 읽을 수 있으면 ok, 아니면 상태와 안내를 돌려준다. 회차는 만들지 않는다', async () => {
+    const { post, s } = await open();
+    await post('/v1/dev/login');
+    expect((await post('/v1/tarot/check', { parts: ['헤어질까 고민하고 있어요'] })).body).toEqual({ status: 'ok', reply: '' });
+    expect(lastUser).toContain('"stage":"check"');
+    mode = 'out_of_scope';
+    expect((await post('/v1/tarot/check', { parts: ['이번 달 주식 어떻게 될까요?'] })).body).toMatchObject({ status: 'out_of_scope', reply: '저는 연애 고민을 카드로 읽어 드려요.' });
+    expect((await post('/v1/tarot/check', { parts: [] })).status).toBe(400);
+    expect((await s.client.query('select 1 from tarot_rounds')).rows).toHaveLength(0);
   });
 });

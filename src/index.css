@@ -4575,3 +4575,176 @@ button.chart-cell {
   background: var(--card);
   border: 1px solid var(--border);
 }
+
+/* ── 아르카의 방 (노션 최종기획안 아르카): 입장 · 상품 선택 · 카드 고르기 · 공개 · 결과 ── */
+.arca-gate .shrine-bg {
+  object-position: center 30%;
+}
+.arca-gate .shrine-note {
+  margin: 0;
+  text-align: center;
+}
+.arca-products {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.arca-products button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.arca-products button strong {
+  font-size: 15px;
+}
+.arca-products button span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.arca-products button:disabled {
+  opacity: 0.5;
+}
+.arca-next {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.arca-next .btn-primary,
+.arca-next .btn-secondary {
+  padding: 13px;
+  font-size: 15px;
+}
+.arca-next .btn-text {
+  align-self: center;
+}
+.arca-pick {
+  margin: 8px 0 12px;
+  text-align: center;
+}
+.arca-fan {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 0 6px;
+  perspective: 900px;
+}
+.arca-fan.of-7 {
+  gap: 5px;
+}
+.arca-slot {
+  position: relative;
+  flex: 0 1 62px;
+  aspect-ratio: 5 / 8;
+  padding: 0;
+  background: none;
+  transition:
+    transform 0.3s ease,
+    opacity 0.3s ease;
+}
+.arca-fan.of-7 .arca-slot {
+  flex-basis: 46px;
+}
+.arca-slot.selected {
+  transform: translateY(-16px);
+}
+.arca-slot.selected:not(.flipped) .tarot-face.back {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 16px 5px rgba(240, 68, 167, 0.55);
+}
+.arca-slot.dim {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.arca-slot.flipped .tarot-inner {
+  transform: rotateY(180deg);
+}
+.arca-order {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--brand-pink, #f044a7);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.arca-pick-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.arca-pick-actions button {
+  width: auto;
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
+  border-radius: 999px;
+}
+.arca-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 2px 0 8px;
+}
+.arca-cards .tarot-card {
+  margin: 0;
+}
+.arca-cards .tarot-card em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.arca-foot {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.arca-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.arca-chips button {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--soft-violet);
+  color: var(--brand-violet);
+  font-size: 13px;
+}
+.arca-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--card);
+  text-align: center;
+}
+.arca-failed span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.arca-failed .btn-secondary,
+.arca-home {
+  width: auto;
+  padding: 10px 18px;
+  font-size: 14px;
+}
+.arca-home {
+  margin-top: 8px;
+  align-self: flex-start;
+}

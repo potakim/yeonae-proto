@@ -5,6 +5,7 @@ import SeohwaPage from './pages/SeohwaPage';
 import CounselorProfile from './pages/CounselorProfile';
 import PersonalityPage from './pages/PersonalityPage';
 import ChatPage from './pages/ChatPage';
+import ArcaPage from './pages/ArcaPage';
 import CompatPage from './pages/CompatPage';
 import KakaoPage from './pages/KakaoPage';
 import DetectivePage from './pages/DetectivePage';
@@ -331,7 +332,9 @@ function Shell() {
           />
         )}
         {screen === 'personality' && <PersonalityPage hub={hub} onType={onType} />}
-        {screen === 'chat' && chatSession && (
+        {/* 아르카는 전용 방에서 연다 (입장 → 인사 → 상품·카드 → 리딩) */}
+        {screen === 'chat' && chatSession && chatCharacter.id === 'tarot' && <ArcaPage key={chatSession.id} character={chatCharacter} session={chatSession} onHome={backHome} />}
+        {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && (
           <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}

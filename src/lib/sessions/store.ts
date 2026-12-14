@@ -44,6 +44,28 @@ export interface StoredMsg {
   /** 서화: 채팅 안에서 본 궁합 결과 (components/CompatCard 의 CompatCardData) */
   compat?: unknown;
   tarot?: { index: number; name: string; reversed: boolean };
+  /** 아르카: 이 말풍선의 역할과 회차 (pages/ArcaPage) */
+  arca?: ArcaMeta;
+}
+export interface ArcaCardView {
+  id: number;
+  name: string;
+  reversed: boolean;
+  orientation: string;
+  position: string;
+  meaning: string;
+}
+export interface ArcaMeta {
+  /** greet 고정 인사 · question 내가 보낸 고민 · reveal 카드 공개 · ask 고민을 묻는 고정 대사 · reading 해석 · reply 보완 요청·범위 밖·안전 안내 · close 마무리 안내 */
+  kind: 'greet' | 'question' | 'reveal' | 'ask' | 'reading' | 'reply' | 'close';
+  roundId?: string;
+  product?: string;
+  cards?: ArcaCardView[];
+  /** question: 카드 없이 보낸 질문이 확인을 통과했다 */
+  checked?: boolean;
+  status?: 'need_question' | 'out_of_scope' | 'safety';
+  charged?: number | null;
+  benefit?: string;
 }
 
 export interface Session {

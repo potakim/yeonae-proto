@@ -186,4 +186,27 @@ export const actorSettings = pgTable('actor_settings', {
   devMember: boolean('dev_member').notNull().default(false),
   compatFreeUsed: boolean('compat_free_used').notNull().default(false),
   talismanFreeUsed: boolean('talisman_free_used').notNull().default(false),
+  /** 아르카: 자유 질문 최초 1장 무료를 썼는가, 후속 채팅에서 정상 저장된 답 수 */
+  tarotFreeUsed: boolean('tarot_free_used').notNull().default(false),
+  tarotFollowTurns: integer('tarot_follow_turns').notNull().default(0),
+});
+
+/** 아르카 타로 회차: 서버가 추첨한 카드 배열과 확정 여부 */
+export const tarotRounds = pgTable('tarot_rounds', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  roomRef: uuid('room_ref'),
+  product: text('product').notNull(),
+  originId: uuid('origin_id'),
+  kstDate: date('kst_date', { mode: 'string' }).notNull(),
+  cards: jsonb('cards').$type<{ id: number; reversed: boolean }[]>().notNull(),
+  revealedAt: at('revealed_at'),
+  benefit: text('benefit').notNull(),
+  price: integer('price').notNull().default(0),
+  questionEnc: bytea('question_enc'),
+  lastStatus: text('last_status'),
+  readingEnc: bytea('reading_enc'),
+  paid: integer('paid'),
+  confirmedAt: at('confirmed_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
 });

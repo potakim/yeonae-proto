@@ -212,7 +212,7 @@ describe('타로 카드 이미지 매핑', () => {
   it('카드 이름 인덱스가 라이더-웨이트 번호와 맞는다', () => {
     expect(TAROT_CARDS[0]).toBe('바보');
     expect(TAROT_CARDS[21]).toBe('세계');
-    expect(tarotImage(7)).toBe('/tarot/major-07.webp');
+    expect(tarotImage(7)).toBe('/tarot/360/07.webp');
   });
 });
 

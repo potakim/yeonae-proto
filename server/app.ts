@@ -14,7 +14,6 @@ import { handleTalisman } from '../api/talisman.js';
 import { handleFortune } from '../api/fortune.js';
 import { handleKakao } from '../api/kakao.js';
 import { handlePersonality } from '../api/personality.js';
-import { handleTarot } from '../api/tarot.js';
 import type { Keyring } from './crypto.js';
 import type { Db } from './db/client.js';
 import { providerOf, type Env, type HandlerDeps } from './llm.js';
@@ -29,7 +28,7 @@ export const ROUTES: Record<string, Handler> = {
   fortune: handleFortune,
   kakao: handleKakao,
   personality: handlePersonality,
-  tarot: handleTarot,
+  // 타로는 /v1/tarot 로 옮겼다 (노션 아르카 5.1: 인증 전에는 질문 접수·추첨·공개·해석을 받지 않는다). 예전 /api/tarot 는 닫았다
   talisman: handleTalisman,
 };
 

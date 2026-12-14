@@ -1,0 +1,29 @@
+/**
+ * 아르카 화면의 고정 문구. 노션 원문은 출처를 적었고, 노션에 없어 앱이 정한 문구는 (임시)로 표시했다 → 기획 확인 목록.
+ */
+/** 노션 5.2 screen_context.greeting · 7.3: 앞의 두 문장은 누구에게나, 세 번째는 카드부터 고르는 로그인 회원에게만 */
+export const ARCA_GREETING = ['마침 오셨네요.', '당신이 곧 올거라고 카드가 말해줬거든요.'] as const;
+export const ARCA_GREETING_MEMBER = '우선 카드부터 뽑아보시겠어요?';
+/** 노션 1.1 「공개와 질문」: 질문 없이 카드부터 고른 회원에게만 */
+export const ARCA_ASK = '요즘 마음에 하나 걸리는 인연이 있나요?';
+/** 노션 1.1 「공개와 질문」: 상단 프로필 아래 한 줄 */
+export const ARCA_SUBTITLE = '질문에 맞춰 펼치는 연애 타로';
+/** 노션 1.1 「입장 안내(07-1)」 */
+export const ARCA_ENTRY_NOTE = '질문은 로그인 없이 작성할 수 있어요. 질문을 보내고 카드를 뽑으려면 로그인해 주세요.';
+/** 노션 7.1: AI 캐릭터·오락 목적 명시. 문장은 (임시) */
+export const ARCA_ENTRY_AI = '타로마스터 아르카는 AI 캐릭터예요. 경력과 자격은 가상 설정이고, 재미로 보는 타로예요.';
+/** 노션 3절의 무료분·추가 비용. 문장은 (임시) */
+export const ARCA_ENTRY_PRICE = '오늘의 연애운은 매일 1장 무료 · 자유 질문은 첫 1장 무료, 이후 1장 2크레딧';
+/** 노션 2.1 화면 12·14 */
+export const ARCA_READING = '카드를 읽는 중이에요…';
+export const ARCA_FAILED = '카드를 읽지 못했어요';
+export const ARCA_RETRY = '같은 카드로 다시 읽기';
+/** 미차감 안내 (임시) */
+export const ARCA_FAILED_NOTE = '무료분과 크레딧은 쓰지 않았어요.';
+/** 노션 2.2 「오늘은 여기까지」의 신규 회원 안내 */
+export const ARCA_CLOSE_NOTE = '대화방을 삭제하면 대화가 지워져요. 보관함에 따로 저장한 결과는 보관함에서 삭제할 수 있어요.';
+/** 노션 2.1 화면 16: 연락·썸·갈등·이별과 재회 예시. 문장은 (임시) */
+export const ARCA_SCOPE_EXAMPLES = ['연락이 뜸해진 그 사람, 어떤 마음일까요?', '이 썸은 어디로 흘러갈까요?', '자꾸 다투는 우리, 어떤 흐름일까요?', '헤어진 사람과 다시 이어질 수 있을까요?'] as const;
+
+/** 상품 이름 (임시: 노션은 '오늘의 연애운', '자유 질문', '3장 리딩', '5장 리딩'으로 부른다) */
+export const ARCA_PRODUCT_LABEL = { daily: '오늘의 연애운', question: '자유 질문', three: '3장 리딩', five: '5장 리딩', extend: '같은 질문 3장으로 확장' } as const;

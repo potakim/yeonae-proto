@@ -30,6 +30,7 @@ import { CHARACTER_PROMPTS } from '../persona-v2/data.js';
 import { safetyNote } from '../../src/lib/ai/chat.js';
 import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } from '../../src/data/handoff.js';
 import { isV2Id } from '../persona-v2/types.js';
+import { mountTarot } from './tarot.js';
 
 /**
  * 시험용 로그인을 쓸 수 있는가. 토스 로그인이 붙기 전까지 시험 서버에서만 켠다.
@@ -568,6 +569,9 @@ export function createV1(options: V1Options) {
     if (charged === null) return paymentRequired(c, COMPAT_PRICE, (await accountOf(actorId)).credits);
     return c.json({ reply: out.reply, compat: out.compat, safety: null, charged, account: await accountOf(actorId) });
   });
+
+  // ── 아르카 타로 (회차·추첨·해석·차감)
+  mountTarot({ v1, db, keyring, env, now, deps: options.deps, isUuid, readBody, accountOf, loginRequired, paymentRequired });
 
   // ── 디지털 부적 발급 (노션 서화 1.7.4~1.7.6): 로그인 계정 최초 1회 무료, 이후 신규 발급당 2크레딧. 같은 요청은 같은 결과를 돌려준다
   const talismanDto = (t: typeof talismans.$inferSelect) => ({ id: t.id, talismanId: t.talismanId, name: t.name, hanja: t.hanja, paid: t.paid, createdAt: t.createdAt.toISOString(), ...openJson<{ wish: string; meaning: string; action: string }>(keyring, t.contentEnc, `talismans.content|${t.id}`) });

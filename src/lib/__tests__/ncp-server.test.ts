@@ -123,7 +123,7 @@ describe('API 서버', () => {
   });
 
   it('/api 주소 일곱 개가 모두 연결돼 있다', () => {
-    expect(Object.keys(ROUTES).sort()).toEqual(['chat', 'compat', 'fortune', 'kakao', 'personality', 'talisman', 'tarot']);
+    expect(Object.keys(ROUTES).sort()).toEqual(['chat', 'compat', 'fortune', 'kakao', 'personality', 'talisman']);
   });
 
   it('GET 은 핸들러가 405 로 답하고, 없는 주소는 404', async () => {
@@ -140,10 +140,11 @@ describe('API 서버', () => {
     expect(no.headers.get('access-control-allow-origin')).toBeNull();
   });
 
-  it('주입한 모델 호출로 타로 핸들러까지 이어진다 (접근 코드 검사 포함)', async () => {
+  it('핸들러까지 이어진다 (접근 코드 검사 포함). 예전 타로 주소는 닫혀 있다', async () => {
     const guarded = createApp({ env: { INTERPRET_ACCESS_CODE: 'secret' } });
-    const res = await guarded.request('/api/tarot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const res = await guarded.request('/api/talisman', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(res.status).toBe(401);
+    expect((await guarded.request('/api/tarot', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': 'secret' }, body: '{}' })).status).toBe(404);
   });
 
   it('요청 기록에는 주소·상태·시간만 담긴다', async () => {
