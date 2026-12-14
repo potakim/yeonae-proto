@@ -70,7 +70,9 @@ export interface SilwooMeta {
 }
 export interface HaeinMeta {
   /** greet 첫인사 · test 검사 요청 · result 검사 결과 · ask 내가 보낸 고민 · reply 선생님 답 · pick 설문에서 고른 보기 · skip 설문 건너뛰기 · invite 편지 초대 · note 화면 안내 */
-  kind: 'greet' | 'test' | 'result' | 'ask' | 'reply' | 'pick' | 'skip' | 'invite' | 'note';
+  kind: 'greet' | 'test' | 'result' | 'ask' | 'reply' | 'pick' | 'skip' | 'invite' | 'note' | 'compare';
+  /** compare: 두 사람의 성향 비교 결과 (서버에도 저장된다) */
+  compare?: { id: string; mode: string; items: { id: string; difference: string; example: string }[]; closing: string; charged: number };
   /** result: 16문항 응답 (문항 ID → 1~5) */
   answers?: Record<string, number>;
   saved?: boolean;

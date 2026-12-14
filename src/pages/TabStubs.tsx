@@ -87,6 +87,7 @@ export function MyTab() {
   // 타로 결과 (서버 보관): 카드·방향·질문·날짜. 다시 여는 것은 무료다
   const [kakaos, setKakaos] = useState<{ id: string; tier: string; stats: { period: { from: string; to: string }; valid: number }; report: { finding: string; insight: string }; at: string }[]>([]);
   const [marriages, setMarriages] = useState<{ period: string; spouseLine: string; years: number[]; owned: string[]; items: Record<string, { text: string } | undefined>; at: string }[]>([]);
+  const [compares, setCompares] = useState<{ id: string; items: { id: string; difference: string; example: string }[]; closing: string; at: string }[]>([]);
   const [tarots, setTarots] = useState<{ id: string; product: string; cards: { id: number; name: string; orientation: string; position: string }[]; question: string[]; reading: string | null; at: string }[]>([]);
   useEffect(() => {
     const f = (store as { feature?: <T>(m: 'GET', p: string) => Promise<T> | null }).feature;
@@ -97,6 +98,10 @@ export function MyTab() {
     void f
       ?.call(store, 'GET', '/v1/seohwa/marriage')
       ?.then((r) => setMarriages((r as { items: typeof marriages }).items ?? []))
+      .catch(() => {});
+    void f
+      ?.call(store, 'GET', '/v1/haein/compares')
+      ?.then((r) => setCompares((r as { items: typeof compares }).items ?? []))
       .catch(() => {});
     void f
       ?.call(store, 'GET', '/v1/kakao/cases')
@@ -142,7 +147,7 @@ export function MyTab() {
         </button>
         <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
           <span>보관함</span>
-          <span className="my-note">저장된 결과 {analyses.length + talismans.length + tarots.length + kakaos.length + marriages.length}개</span>
+          <span className="my-note">저장된 결과 {analyses.length + talismans.length + tarots.length + kakaos.length + marriages.length + compares.length}개</span>
         </button>
         {open === 'vault' && (
           <div className="my-panel">
@@ -195,6 +200,22 @@ export function MyTab() {
                         {m.items[i.id]!.text}
                       </p>
                     ))}
+                  </details>
+                ))}
+              </div>
+            )}
+            {compares.length > 0 && (
+              <div className="memory-list">
+                <strong>성향 비교</strong>
+                {compares.map((c) => (
+                  <details key={c.id} className="memory-item">
+                    <summary>두 사람의 성향 비교 · {new Date(c.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}</summary>
+                    {c.items.map((x) => (
+                      <p key={x.id}>
+                        {x.difference} {x.example}
+                      </p>
+                    ))}
+                    <p>{c.closing}</p>
                   </details>
                 ))}
               </div>

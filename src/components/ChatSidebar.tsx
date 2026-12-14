@@ -15,6 +15,7 @@ export default function ChatSidebar({
   onSwitch,
   onClose,
   onExit,
+  onEditNote,
 }: {
   c: Character;
   name: string;
@@ -23,6 +24,8 @@ export default function ChatSidebar({
   onClose: () => void;
   /** 지금 보던 방을 지운 뒤 목록을 닫을 때 — 돌아갈 방이 없으므로 상담방 밖으로 나간다 */
   onExit: () => void;
+  /** 연습방 행의 더보기 → 대화 노트 수정: 그 방의 상대 노트를 연다 (노션 일반 연애상담 BM 「대화 노트 수정」) */
+  onEditNote?: (s: Session) => void;
 }) {
   const store = useSessionStore();
   const [sheet, setSheet] = useState(false);
@@ -107,6 +110,7 @@ export default function ChatSidebar({
             </button>
             {menuFor === s.id && (
               <div className="drawer-menu">
+                {s.kind === 'practice' && onEditNote && <button onClick={() => (setMenuFor(null), onEditNote(s))}>대화 노트 수정</button>}
                 <button onClick={() => (setRenaming({ s, title: s.title }), setMenuFor(null))}>이름 수정</button>
                 <button className="danger" onClick={() => (setDeleting(s), setMenuFor(null))}>
                   삭제

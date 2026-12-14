@@ -68,7 +68,13 @@ export function mountMarriage(m: MarriageMount): void {
     try {
       const p = prepare(body.birth);
       const row = await find(c.get('actorId'), p.sig, p.facts.period);
-      return c.json({ period: p.facts.period, ...offer(ownedOf(row), row?.fullReport ?? false), report: row ? dto(row) : null });
+      // 같은 조건의 결과가 없는데 다른 조건(출생 정보·조회 기간)으로 본 결과가 있으면, 무엇이 달라졌는지 알려 새 풀이인지 확인받게 한다 (노션 유료 상품 BM 2절)
+      let changed: { period: string; birth: boolean } | null = null;
+      if (!row) {
+        const [old] = await db.select().from(seohwaMarriage).where(eq(seohwaMarriage.actorId, c.get('actorId'))).orderBy(desc(seohwaMarriage.updatedAt)).limit(1);
+        if (old) changed = { period: old.period, birth: old.conditionSig !== p.sig };
+      }
+      return c.json({ period: p.facts.period, ...offer(ownedOf(row), row?.fullReport ?? false), report: row ? dto(row) : null, changed });
     } catch (e) {
       if (e instanceof BadRequest) return fail(c, 400, e.message);
       throw e;

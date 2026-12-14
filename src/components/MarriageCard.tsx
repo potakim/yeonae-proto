@@ -9,6 +9,8 @@ interface State {
   items: { id: MarriageItemId; price: number | null; owned: boolean }[];
   fullPrice: number;
   report: MarriageReport | null;
+  /** 다른 조건으로 본 결과가 있다: 그 결과의 조회 기간과, 출생 정보가 달라졌는지 */
+  changed?: { period: string; birth: boolean } | null;
 }
 type Target = MarriageItemId | 'full';
 type Feature = <R>(m: 'GET' | 'POST', p: string, b?: unknown) => Promise<R> | null;
@@ -91,6 +93,11 @@ export default function MarriageCard({ store, birth, question, onDraft, onCounse
         </p>
       ) : (
         <>
+          {state.changed && (
+            <p className="hint">
+              이전에 본 결혼운(조회 기간 {state.changed.period}년)과 {state.changed.birth ? '출생 정보' : '조회 기간'}가 달라졌어요. 새로 풀이하면 크레딧을 써요. 이전 결과는 마이 → 보관함 → 결혼운에서 다시 볼 수 있어요.
+            </p>
+          )}
           <p>{MARRIAGE_LINES.offer}</p>
           {!later && (
             <div className="arca-chips">

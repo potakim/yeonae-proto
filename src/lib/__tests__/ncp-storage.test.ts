@@ -113,11 +113,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 19개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 20개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql', '0018_tarot_products.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql', '0018_tarot_products.sql', '0019_haein_compares.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_marriage', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'haein_compares', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_marriage', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -1701,7 +1701,8 @@ describe('/v1 서화 결혼운 상세 풀이: 단품·종합, 같은 조건 재�
     expect(calls()).toBe(n);
     expect((await get('/v1/seohwa/marriage')).body!.items).toHaveLength(1);
     // 원국이 다르면 다른 결과다
-    expect((await post('/v1/seohwa/marriage/state', { birth: { ...birth, day: 21 } })).body).toMatchObject({ report: null, fullPrice: 15 });
+    expect((await post('/v1/seohwa/marriage/state', { birth: { ...birth, day: 21 } })).body).toMatchObject({ report: null, fullPrice: 15, changed: { birth: true } });
+    expect((await post('/v1/seohwa/marriage/state', { birth })).body!.changed).toBeNull();
   });
 
   it('종합 리포트는 이미 산 단품 값을 빼고 남은 항목만 쓴다. 근거 없는 연도가 나오면 받지 않고 차감하지 않는다', async () => {
@@ -1722,5 +1723,47 @@ describe('/v1 서화 결혼운 상세 풀이: 단품·종합, 같은 조건 재�
     expect(req.requested_items.map((i: { id: string }) => i.id)).toEqual(['timing', 'place', 'family', 'conflict', 'money', 'check']);
     expect(Object.keys(req.already_written).sort()).toEqual(['job', 'personality']);
     expect(full.body!.items.every((i: { owned: boolean }) => i.owned)).toBe(true);
+  });
+});
+
+describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저장될 때 한 번 차감 (노션 유료 상품 BM 4절)', () => {
+  const h = { 'x-access-code': 'code' };
+  it('세 항목의 차이와 대화 예시를 저장한다. 관찰이 빠지면 받지 않고, 같은 요청은 다시 차감하지 않는다', async () => {
+    let calls = 0;
+    let system = '';
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        system = String(args.system);
+        return { text: JSON.stringify({ items: ['contact', 'affection', 'conflict'].map((id) => ({ id, difference: `${id} 에서 두 분은 속도가 달라요.`, example: '나는 이럴 때 이렇게 느껴.' })), closing: '세 가지 모두 속도의 차이로 이어져요.', safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const post = (path: string, body?: unknown) => s.call('POST', path, t, body, h);
+    const id = crypto.randomUUID();
+    const observations = { contact: '하루에 한두 번 짧게 답해요', affection: '말보다 챙겨 주는 편이에요', conflict: '말없이 혼자 정리해요' };
+    const base = { id, mine: '성향 검사 결과: ENFJ · E 쪽(70%)', observations };
+    expect((await post('/v1/haein/compare', { ...base, confirm: true })).body).toMatchObject({ code: 'login_required', error: '성향 비교를 보려면 로그인이 필요해요' });
+    await post('/v1/dev/login');
+    expect((await post('/v1/haein/compare', { ...base, observations: { ...observations, conflict: ' ' }, confirm: true })).body!.code).toBe('no_observation');
+    const ask = await post('/v1/haein/compare', base);
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ price: 6, credits: 100 });
+    expect(calls).toBe(0);
+    const done = await post('/v1/haein/compare', { ...base, confirm: true });
+    expect(done.status).toBe(201);
+    expect(done.body).toMatchObject({ compare: { id, mode: 'type', charged: 6, closing: '세 가지 모두 속도의 차이로 이어져요.' }, account: { credits: 94 } });
+    expect(done.body!.compare.items.map((i: { id: string }) => i.id)).toEqual(['contact', 'affection', 'conflict']);
+    // 상대의 관찰과 내 검사 결과를 구분해 넘기고, 상대 유형은 확정하지 않게 한다
+    expect(system).toContain('"partner_observations"');
+    expect(system).toContain('상대의 유형(MBTI·애착유형)을 추정하거나 확정하지 않는다');
+    expect((await post('/v1/haein/compare', { ...base, confirm: true })).body).toMatchObject({ replayed: true, account: { credits: 94 } });
+    expect(calls).toBe(1);
+    // 유형이 뚜렷하지 않으면 행동 중심으로
+    await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mode: 'behavior', confirm: true });
+    expect(system).toContain('"mode":"behavior"');
+    expect(system).not.toContain('ENFJ');
+    expect((await s.call('GET', '/v1/haein/compares', t, undefined, h)).body!.items).toHaveLength(2);
   });
 });

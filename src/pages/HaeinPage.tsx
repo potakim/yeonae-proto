@@ -7,6 +7,8 @@ import { strongCrisis } from '../lib/ai/chat';
 import { AI_NOTICE } from '../lib/ai/client';
 import { getAccount, requestLogin, setAccount, useAccount } from '../lib/auth-client';
 import { useNickname } from '../lib/nickname';
+import { COMPARE_ITEMS, COMPARE_LINES, COMPARE_PRICE } from '../lib/personality/compare';
+import CompareSheet from '../components/CompareSheet';
 import { HAEIN_QUESTIONS, HAEIN_TEST_NOTE, answerLabel, asksTest, verdictOf, verdictSummary } from '../lib/personality/haein';
 import { AXIS_LABEL, LIKERT, POLE_LABEL } from '../lib/personality/questions';
 import { TYPE_PROFILES } from '../lib/personality/types';
@@ -62,6 +64,8 @@ export default function HaeinPage({ character, session, onCounsel }: { character
   const [pay, setPay] = useState<{ price: number; credits: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [pickFor, setPickFor] = useState<number | null>(null);
+  // 두 사람의 성향 비교: 어느 결과(말풍선 위치)로 비교하는지
+  const [compareFor, setCompareFor] = useState<number | null>(null);
   const [counsel, setCounsel] = useState<string | null>(null);
   const [others, setOthers] = useState(false);
   const [letterAt, setLetterAt] = useState<number | null>(null);
@@ -226,7 +230,21 @@ export default function HaeinPage({ character, session, onCounsel }: { character
                 {WHO} <span className="ai-badge">{m.safety ? '안내' : 'AI'}</span>
               </div>
               {m.haein?.kind === 'result' && m.haein.answers ? (
-                <ResultCard answers={m.haein.answers} saved={!!m.haein.saved} onPick={() => setPickFor(i)} onSave={() => void saveResult(i)} onCounsel={() => openCounsel(verdictSummary(verdictOf(m.haein!.answers!)))} />
+                <ResultCard answers={m.haein.answers} saved={!!m.haein.saved} onPick={() => setPickFor(i)} onSave={() => void saveResult(i)} onCounsel={() => openCounsel(verdictSummary(verdictOf(m.haein!.answers!)))} onCompare={() => setCompareFor(i)} />
+              ) : m.haein?.kind === 'compare' && m.haein.compare ? (
+                <div className="haein-result">
+                  <span className="haein-tag">두 사람의 성향 비교 · {m.haein.compare.charged}크레딧을 썼어요</span>
+                  {m.haein.compare.items.map((x) => (
+                    <p key={x.id}>
+                      <em>{COMPARE_ITEMS.find((c) => c.id === x.id)?.title}</em>
+                      {x.difference}
+                      <em>이렇게 말해 볼 수 있어요</em>
+                      {x.example}
+                    </p>
+                  ))}
+                  {m.haein.compare.closing && <p>{m.haein.compare.closing}</p>}
+                  <p className="hint">상대의 모습은 적어 주신 관찰을 바탕으로 했어요. 상대의 유형을 정한 것은 아니에요.</p>
+                </div>
               ) : (
                 m.content
                   .split(/\n+/)
@@ -385,6 +403,22 @@ export default function HaeinPage({ character, session, onCounsel }: { character
           </button>
         </div>
       )}
+      {compareFor !== null && msgs[compareFor]?.haein?.answers && (
+        <CompareSheet
+          store={store}
+          mine={verdictSummary(verdictOf(msgs[compareFor].haein!.answers!))}
+          undecided={verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4}
+          onClose={() => setCompareFor(null)}
+          onRetest={() => {
+            setCompareFor(null);
+            setQuiz({ answers: {}, index: 0 });
+          }}
+          onDone={(r) => {
+            setCompareFor(null);
+            push({ role: 'assistant', content: '두 분의 차이를 세 가지로 살펴봤어요.', fixed: true, haein: { kind: 'compare', compare: r } });
+          }}
+        />
+      )}
       {pickFor !== null &&
         (() => {
           const answers = msgs[pickFor]?.haein?.answers ?? {};
@@ -531,7 +565,7 @@ export default function HaeinPage({ character, session, onCounsel }: { character
 }
 
 /** 무료 기본 결과 (노션 2.2): 네 글자 유형·별칭 → 네 축의 성향 스펙트럼 → 강점·조심할 점·선생님 한마디. 동점인 축은 채우지 않는다 */
-function ResultCard({ answers, saved, onPick, onSave, onCounsel }: { answers: Record<string, number>; saved: boolean; onPick: () => void; onSave: () => void; onCounsel: () => void }) {
+function ResultCard({ answers, saved, onPick, onSave, onCounsel, onCompare }: { answers: Record<string, number>; saved: boolean; onPick: () => void; onSave: () => void; onCounsel: () => void; onCompare: () => void }) {
   const v = verdictOf(answers);
   const profile = v.type ? TYPE_PROFILES[v.type] : null;
   return (
@@ -590,6 +624,9 @@ function ResultCard({ answers, saved, onPick, onSave, onCounsel }: { answers: Re
         </button>
         <button className="btn-secondary" disabled={saved} onClick={onSave}>
           {saved ? '보관함에 저장했어요' : '결과 저장'}
+        </button>
+        <button className="btn-secondary" onClick={onCompare}>
+          {COMPARE_LINES.buy} · {COMPARE_PRICE}
         </button>
         <button className="btn-text" onClick={onCounsel}>
           연애상담으로 이어가기

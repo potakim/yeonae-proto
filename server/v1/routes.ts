@@ -32,6 +32,7 @@ import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } fr
 import { isV2Id } from '../persona-v2/types.js';
 import { mountTarot } from './tarot.js';
 import { mountMarriage } from './marriage.js';
+import { mountHaeinCompare } from './haein-compare.js';
 import { mountSilwoo } from './silwoo.js';
 import { createTurns } from './turns.js';
 import { HAEIN_LOGIN_LINE, HAEIN_TURNS, SEOHWA_TURNS, TURNS, TURNS_LOGIN_LINE } from '../../src/data/pricing.js';
@@ -714,6 +715,8 @@ export function createV1(options: V1Options) {
   });
   v1.get('/haein/turns', async (c) => c.json(await haeinLeft(c.get('actorId'))));
 
+  // ── 이해인 선생님 · 두 사람의 성향 비교
+  mountHaeinCompare({ v1, db, keyring, env, now, deps: options.deps, isUuid, readBody, accountOf, loginRequired, paymentRequired });
   // ── 서화 결혼운 상세 풀이 (단품·종합)
   mountMarriage({ v1, db, keyring, env, now, deps: options.deps, readBody, accountOf, loginRequired, paymentRequired });
   // ── 진실우 탐정 (견적·의뢰·리포트·후속 채팅)

@@ -235,6 +235,16 @@ export const seohwaMarriage = pgTable(
   (t) => [primaryKey({ columns: [t.actorId, t.conditionSig, t.period] })],
 );
 
+/** 이해인 선생님의 두 사람 성향 비교 결과 */
+export const haeinCompares = pgTable('haein_compares', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  mode: text('mode').notNull(),
+  paid: integer('paid').notNull().default(0),
+  contentEnc: bytea('content_enc').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
 /** 상담사별 전용 4턴 중 쓴 수 */
 export const counselorTurns = pgTable(
   'counselor_turns',

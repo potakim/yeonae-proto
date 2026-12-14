@@ -28,6 +28,8 @@ import type { Evidence } from '../lib/ai/saju-chat';
 import type { SajuInput } from '../lib/saju';
 import { counselChips } from '../data/counsel-chips';
 
+const OPEN_NOTE_KEY = 'yeonae.openNote';
+
 interface Msg {
   role: 'user' | 'assistant';
   content: string;
@@ -350,7 +352,16 @@ export default function ChatPage({
   const account = useAccount();
   // 회원은 노트를 유료로 확정해야 연습이 열린다. 비로그인은 초안을 확인하면 체험한다
   const practiceReady = account.member ? note.paid : note.confirmed;
-  const [noteSheet, setNoteSheet] = useState(false);
+  // 대화 목록의 '대화 노트 수정'으로 들어온 방이면 노트 창을 연 채로 시작한다 (열람·취소는 무료)
+  const [noteSheet, setNoteSheet] = useState(() => {
+    try {
+      if (sessionStorage.getItem(OPEN_NOTE_KEY) !== session.id) return false;
+      sessionStorage.removeItem(OPEN_NOTE_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const [notePay, setNotePay] = useState<{ price: number; credits: number } | null>(null);
   // 일반 상담 턴 (노션 일반 연애상담 BM 2.1~2.3): 잔여량은 서버 값의 사본이다. 다 쓰면 비로그인은 로그인 안내, 회원은 1크레딧 확인
   const [turns, setTurns] = useState<TurnInfo | null>(null);
@@ -1030,6 +1041,16 @@ export default function ChatPage({
           current={session}
           onClose={() => setSidebar(false)}
           onExit={() => go('home')}
+          onEditNote={!account.member ? undefined : (s) => {
+            setSidebar(false);
+            if (s.id === session.id) return void (setNotePay(null), setNoteError(null), setNoteSheet(true));
+            try {
+              sessionStorage.setItem(OPEN_NOTE_KEY, s.id);
+            } catch {
+              /* 저장이 막힌 환경: 방만 연다 */
+            }
+            onSwitchSession(s);
+          }}
           onSwitch={(s) => {
             setSidebar(false);
             onSwitchSession(s);

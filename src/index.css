@@ -5025,3 +5025,15 @@ button.chart-cell {
 .switch-actions .btn-secondary {
   flex: 1;
 }
+
+/* 이해인 성향 비교: 상대 관찰 입력 */
+.compare-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.compare-field span {
+  color: var(--text-3);
+}
