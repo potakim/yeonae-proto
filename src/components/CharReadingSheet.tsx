@@ -40,6 +40,15 @@ export const cellTagOf = (c: ChartCell): string => {
   const r = readingOf(c);
   return r ? `[${r.position} ${c.hanja} · ${r.entry.name}]` : '';
 };
+/** 보낸 질문 앞의 글자 표시([일지 午 · 오화])에서 그 칸을 되찾는다. 표시가 없거나 모르는 글자면 null */
+export function cellFromTag(text: string): ChartCell | null {
+  const m = /^\[(시간|시지|일간|일지|월간|월지|연간|연지) (\S+) · /.exec(text.trim());
+  if (!m) return null;
+  const pillar = (Object.keys(POS) as PillarKey[]).find((k) => POS[k].includes(m[1]));
+  if (!pillar) return null;
+  const cell: ChartCell = { pillar, row: POS[pillar][0] === m[1] ? 'stem' : 'branch', hanja: m[2] };
+  return readingOf(cell) ? cell : null;
+}
 /** '서화에게 더 물어보기'로 입력창에 채울 질문 초안: 선택한 글자·자리와 추천 질문 */
 export const askDraftOf = (c: ChartCell): string => {
   const r = readingOf(c);

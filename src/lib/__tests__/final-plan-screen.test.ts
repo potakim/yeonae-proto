@@ -113,3 +113,21 @@ describe('아르카·이해인: 노션 전체 대조 보정 (2026-12-14)', () =>
     expect(`${t.tagline} ${(t.chips ?? []).join(' ')}`).not.toContain('한 장');
   });
 });
+
+describe('진실우·서화: 남은 화면 항목 (2026-12-14)', () => {
+  it('넘길 내용은 현재 고민 · 고른 조사 요약 · 묻고 싶은 말로 나눠 만든다', async () => {
+    const { composeParts, metricOf } = await import('../../pages/SilwooPage');
+    const options = ['첫 소견: 선톡은 고객님이 더 많았어요.', '조사 기간 2026-11-01 ~ 2026-11-30 (30일)', '선톡 고객님 37번 · 상대방 23번'];
+    expect(composeParts({ concern: '늘 제가 먼저 연락해요', options, picks: [], ask: '인연의 흐름이 궁금해요.' })).toBe('늘 제가 먼저 연락해요\n인연의 흐름이 궁금해요.');
+    expect(composeParts({ concern: '늘 제가 먼저 연락해요', options, picks: [2, 0], ask: '' })).toBe('늘 제가 먼저 연락해요\n카톡 조사 요약: 첫 소견: 선톡은 고객님이 더 많았어요. / 선톡 고객님 37번 · 상대방 23번');
+    expect(composeParts({ concern: ' ', options, picks: [], ask: ' ' })).toBe('');
+    expect([metricOf('답장 시간 중앙값: 고객님 4분'), metricOf('선톡(대화 시작): 고객님 27회'), metricOf('물음표 메시지 96건'), metricOf('그 밖의 근거')]).toEqual(['reply', 'starts', 'questions', null]);
+  });
+  it('글자 풀이에서 보낸 질문의 표시에서 그 칸을 되찾는다', async () => {
+    const { cellFromTag, askDraftOf } = await import('../../components/CharReadingSheet');
+    const cell = { pillar: 'day', row: 'branch', hanja: '午' } as const;
+    expect(cellFromTag(askDraftOf(cell))).toEqual(cell);
+    expect(cellFromTag('[일간 壬 · 임수] 어떤 데이트가 좋을까?')).toEqual({ pillar: 'day', row: 'stem', hanja: '壬' });
+    expect(cellFromTag('재회운이 궁금해요')).toBeNull();
+  });
+});

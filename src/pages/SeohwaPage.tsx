@@ -21,7 +21,7 @@ import ObangDraw from '../components/ObangDraw';
 import { OBANG, OBANG_LINES, asksObang, kstDate, obangQuestion, type ObangResult, type ObangStatus } from '../lib/seohwa/obang';
 import { obangConfirm, obangStatus } from '../lib/seohwa/obang-client';
 import { fetchOpening, saveOpening, savedOpening } from '../lib/seohwa/opening-client';
-import CharReadingSheet, { type ChartCell } from '../components/CharReadingSheet';
+import CharReadingSheet, { cellFromTag, type ChartCell } from '../components/CharReadingSheet';
 import SeohwaGate from '../components/SeohwaGate';
 import CompatSheet from '../components/CompatSheet';
 import BirthDateSheet from '../components/BirthDateSheet';
@@ -653,6 +653,12 @@ export default function SeohwaPage({
                   {label}
                 </button>
               ))}
+              {/* 글자 풀이에서 보낸 질문의 답: 그 칸의 풀이를 다시 연다 (노션 서화 1.4 「풀이 근거 보기」). 원국이 바뀌었으면 보이지 않는다 */}
+              {(() => {
+                const c = cellFromTag(lastUser);
+                const now = c && result ? result.detail[`${c.pillar}Hanja` as const]?.[c.row === 'stem' ? 0 : 1] : null;
+                return c && now === c.hanja ? <button onClick={() => void openCell(c)}>풀이 근거 보기</button> : null;
+              })()}
               {onHandoff && <button onClick={() => setPlainHandoff(lastUser)}>연애상담으로 이어가기</button>}
             </div>
           ) : null

@@ -91,6 +91,8 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
   const [counsel, setCounsel] = useState<string | null>(null);
   const [others, setOthers] = useState(false);
   const [seohwa, setSeohwa] = useState<string | null>(null);
+  const [parts, setParts] = useState<Parts>({ concern: '', options: [], picks: [], ask: '' });
+  const composed = composeParts(parts);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   const save = (next: StoredMsg[]) => {
@@ -233,10 +235,29 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
     if (!typed || busy) return;
     if (strongCrisis(typed) || lastCase) void ask(typed);
   };
-  const summaryOf = () => {
+  /**
+   * 넘길 내용의 미리보기 (노션 진실우 3.2): 현재 고민 + 사용자가 고른 조사 요약 + 묻고 싶은 질문을 나눠 고친다.
+   * 조사 요약은 고른 것만 보낸다. 서화에게는 기본으로 아무것도 고르지 않고, 상담사에게는 첫 소견만 골라 둔다.
+   */
+  const summaryOptions = (): string[] => {
     const r = lastCase?.report as ReportText | undefined;
+    const st = lastCase?.stats as SilwooStats | undefined;
+    if (!r || !st) return [];
+    const cmp = comparableOf(st);
+    return [
+      `첫 소견: ${r.finding}`,
+      `조사 기간 ${st.period.from} ~ ${st.period.to} (${st.period.days}일)`,
+      `선톡 고객님 ${st.starts.me}번 · 상대방 ${st.starts.them}번`,
+      ...(cmp.includes('reply') ? [`답장 시간 중앙값 고객님 ${fmtMinutes(st.replies.me.medianMin)} · 상대방 ${fmtMinutes(st.replies.them.medianMin)}`] : []),
+    ];
+  };
+  const partsFor = (to: 'counsel' | 'seohwa'): Parts => {
     const lastAsk = [...list.current].reverse().find((m) => m.silwoo?.kind === 'ask')?.content;
-    return [lastAsk ?? question ?? '', r ? `카톡 조사 결과: ${r.finding}` : ''].filter(Boolean).join('\n');
+    return { concern: (lastAsk ?? question ?? '').slice(0, 200), options: summaryOptions(), picks: to === 'counsel' ? [0] : [], ask: to === 'seohwa' ? T.seohwaDraft : '' };
+  };
+  const summaryOf = () => {
+    setParts(partsFor('counsel'));
+    return '';
   };
   const rec = byId(COUNSELORS[0]);
 
@@ -378,7 +399,7 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
               {m.silwoo?.kind === 'reply' && m.silwoo.counted && <p className="arca-foot">{m.silwoo.counted === 'definition' ? '집계 기준 설명은 무료예요' : m.silwoo.counted === 'explain' ? '이 보고서의 설명 1회를 썼어요' : `${m.silwoo.charged ?? 1}크레딧을 썼어요`}</p>}
               {m.silwoo?.kind === 'reply' && m.silwoo.offer === 'seohwa' && !m.silwoo.offerDone && i === msgs.length - 1 && !busy && (
                 <div className="arca-chips">
-                  <button onClick={() => setSeohwa(T.seohwaDraft)}>서화에게 인연 물어보기</button>
+                  <button onClick={() => (setParts(partsFor('seohwa')), setSeohwa(''))}>서화에게 인연 물어보기</button>
                   <button
                     onClick={() => {
                       patch(i, { offerDone: true });
@@ -506,7 +527,7 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
             <div className="sheet-handle" />
             <h3>이 결과로 상담하기</h3>
             <p className="hint">고른 요약과 고민만 보내요. 카톡 원문과 캡처는 전달하지 않아요.</p>
-            <textarea className="question" rows={4} maxLength={500} value={counsel} onChange={(e) => setCounsel(e.target.value)} aria-label="상담사에게 보낼 초안" />
+            <PartsEditor parts={parts} onChange={setParts} askLabel="상담사에게 묻고 싶은 말" />
             {rec && !others && (
               <div className="arca-rec">
                 <Avatar c={rec} size={44} />
@@ -518,14 +539,14 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
             )}
             <div className="memory-actions">
               {!others && (
-                <button className="btn-primary" disabled={!counsel.trim()} onClick={() => (onCounsel(COUNSELORS[0], counsel.trim()), setCounsel(null))}>
+                <button className="btn-primary" disabled={!composed} onClick={() => (onCounsel(COUNSELORS[0], composed), setCounsel(null))}>
                   성현과 이야기하기
                 </button>
               )}
               {others ? (
                 <div className="arca-chips">
                   {COUNSELORS.map((id) => (
-                    <button key={id} disabled={!counsel.trim()} onClick={() => (onCounsel(id, counsel.trim()), setCounsel(null))}>
+                    <button key={id} disabled={!composed} onClick={() => (onCounsel(id, composed), setCounsel(null))}>
                       {byId(id)?.name}
                     </button>
                   ))}
@@ -548,9 +569,9 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
             <div className="sheet-handle" />
             <h3>서화에게 인연 물어보기</h3>
             <p className="hint">서화의 사주 풀이는 해석 서비스예요. 카톡 원문은 전달하지 않아요.</p>
-            <textarea className="question" rows={3} maxLength={300} value={seohwa} onChange={(e) => setSeohwa(e.target.value)} aria-label="서화에게 보낼 말" />
+            <PartsEditor parts={parts} onChange={setParts} askLabel="서화에게 묻고 싶은 말" />
             <div className="memory-actions">
-              <button className="btn-primary" disabled={!seohwa.trim()} onClick={() => (onSeohwa(seohwa.trim()), setSeohwa(null))}>
+              <button className="btn-primary" disabled={!composed} onClick={() => (onSeohwa(composed), setSeohwa(null))}>
                 서화에게 보내기
               </button>
               <button className="btn-text" onClick={() => setSeohwa(null)}>
@@ -560,6 +581,47 @@ export default function SilwooPage({ character, session, starter, onCounsel, onS
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 근거 문장이 어느 지표의 숫자인지 (낱말로 가린다). 모르면 null → 누를 수 없는 글로 둔다 */
+export const metricOf = (evidence: string): 'reply' | 'questions' | 'starts' | null =>
+  /답장/.test(evidence) ? 'reply' : /물음표/.test(evidence) ? 'questions' : /선톡|대화 시작|먼저 (말|연락)|대화량/.test(evidence) ? 'starts' : null;
+
+/** 넘길 내용의 세 부분. picks 는 options 에서 고른 것의 순번 */
+export interface Parts {
+  concern: string;
+  options: string[];
+  picks: number[];
+  ask: string;
+}
+/** 보낼 글: 현재 고민 → 고른 조사 요약 → 묻고 싶은 말. 비어 있는 부분은 뺀다 */
+export const composeParts = (p: Parts): string =>
+  [p.concern.trim(), p.picks.length ? `카톡 조사 요약: ${[...p.picks].sort((a, b) => a - b).map((i) => p.options[i]).filter(Boolean).join(' / ')}` : '', p.ask.trim()].filter(Boolean).join('\n').slice(0, 500);
+
+function PartsEditor({ parts, onChange, askLabel }: { parts: Parts; onChange: (p: Parts) => void; askLabel: string }) {
+  return (
+    <div className="silwoo-parts">
+      <label>
+        <span className="hint">현재 고민</span>
+        <textarea className="question" rows={2} maxLength={200} value={parts.concern} onChange={(e) => onChange({ ...parts, concern: e.target.value })} aria-label="현재 고민" />
+      </label>
+      {parts.options.length > 0 && (
+        <div>
+          <p className="hint">함께 보낼 조사 요약 (고른 것만 보내요)</p>
+          {parts.options.map((o, i) => (
+            <label key={o} className="handoff-check">
+              <input type="checkbox" checked={parts.picks.includes(i)} onChange={(e) => onChange({ ...parts, picks: e.target.checked ? [...parts.picks, i] : parts.picks.filter((x) => x !== i) })} />
+              <span>{o}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <label>
+        <span className="hint">{askLabel}</span>
+        <textarea className="question" rows={2} maxLength={200} value={parts.ask} onChange={(e) => onChange({ ...parts, ask: e.target.value })} aria-label={askLabel} />
+      </label>
     </div>
   );
 }
@@ -576,7 +638,7 @@ function Numbers({ stats }: { stats: SilwooStats }) {
   );
   return (
     <div className="silwoo-numbers">
-      <h4>누가 먼저 말을 걸었을까요?</h4>
+      <h4 data-metric="starts">누가 먼저 말을 걸었을까요?</h4>
       <p>
         고객님 {stats.starts.me}번 · 상대방 {stats.starts.them}번{cmp.includes('starts') ? ` (${pctOf(stats.starts.me, startTotal)}% · ${pctOf(stats.starts.them, startTotal)}%)` : ' · 비율은 자료 부족'}
       </p>
@@ -590,7 +652,7 @@ function Numbers({ stats }: { stats: SilwooStats }) {
           마지막 메시지 뒤 {GAP_HOURS}시간 넘게 조용하다가 온 첫 메시지를 새 대화의 시작으로 세요. 자정이 지났다는 이유로 새로 세지 않아요. 파일의 맨 처음 대화는 앞에 공백이 있었는지 알 수 없어 뺐어요. 유효한 시작이 합계 {MIN_STARTS}회 이상일 때만 비율을 보여요.
         </p>
       </details>
-      <h4>답장은 얼마나 걸렸을까요?</h4>
+      <h4 data-metric="reply">답장은 얼마나 걸렸을까요?</h4>
       <p>
         고객님 {fmtMinutes(stats.replies.me.medianMin)} ({stats.replies.me.n}건) · 상대방 {fmtMinutes(stats.replies.them.medianMin)} ({stats.replies.them.n}건){cmp.includes('reply') ? '' : ' · 두 사람 비교는 자료 부족'}
       </p>
@@ -614,7 +676,7 @@ function Numbers({ stats }: { stats: SilwooStats }) {
           <p className="hint">두 구간 모두 표본 기준을 채운 지표만 견줬어요. 숫자의 차이일 뿐, 마음이 변했다는 뜻은 아니에요.</p>
         </>
       )}
-      <p className="hint">
+      <p className="hint" data-metric="questions">
         물음표가 들어간 메시지: 고객님 {stats.questions.me}건({pct1(stats.questions.me, stats.messages.me) ?? 0}%) · 상대방 {stats.questions.them}건({pct1(stats.questions.them, stats.messages.them) ?? 0}%) · 각자 보낸 메시지 중 비율이에요 (물음표 없는 질문은 빠질 수 있어요)
       </p>
     </div>
@@ -651,9 +713,24 @@ function Report({ meta, last, onAsk, onCounsel, onNew, onClose }: { meta: Silwoo
         <strong>{r.finding}</strong>
       </p>
       <ul>
-        {r.evidence.map((e) => (
-          <li key={e}>{e}</li>
-        ))}
+        {r.evidence.map((e) => {
+          // 근거를 누르면 그 숫자가 있는 지표로 간다 (노션 2절 「근거를 누르면 해당 지표로 이동」)
+          const metric = metricOf(e);
+          return (
+            <li key={e}>
+              {metric ? (
+                <button
+                  className="btn-text silwoo-evidence"
+                  onClick={(ev) => ev.currentTarget.closest('.silwoo-report')?.querySelector(`[data-metric="${metric}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                >
+                  {e} ›
+                </button>
+              ) : (
+                e
+              )}
+            </li>
+          );
+        })}
       </ul>
       <Numbers stats={stats} />
       <h4>대화가 끝날 때, 누가 다시 이었을까요?</h4>
