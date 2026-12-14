@@ -1095,10 +1095,10 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
         lastUser = String(args.user);
         const req = JSON.parse(lastUser.split('<request>\n')[1].split('\n</request>')[0]) as { stage: string; cards?: { name: string; orientation: string }[] };
         if (mode === 'broken') return { text: '{oops', stop: 'end_turn', usage: { input: 1, output: 1 } };
-        if (mode !== 'reading' && mode !== 'wrong_card') return { text: JSON.stringify({ status: mode, cards: [], safety_type: mode === 'safety' ? 'self_harm' : 'none', reply: mode === 'need_question' ? '어떤 관계에서 마음이 쓰이는지 한 가지만 더 알려 줄래요?' : mode === 'out_of_scope' ? '저는 연애 고민을 카드로 읽어 드려요.' : '당신이 방금 한 말이 마음에 걸려요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
-        if (req.stage === 'check') return { text: JSON.stringify({ status: 'reading', cards: [], safety_type: 'none', reply: '' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
-        const cards = mode === 'wrong_card' ? [{ name: '없는 카드', orientation: '정방향' }] : req.cards!.map((x) => ({ name: x.name, orientation: x.orientation }));
-        return { text: JSON.stringify({ status: 'reading', cards, safety_type: 'none', reply: '붙잡는 마음과 놓고 싶은 마음이 함께 있는 것 같아요.\n인연의 흐름에서는 생각과 직감의 기운이 엇갈리는 것으로 읽을 수 있어요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        if (mode !== 'reading' && mode !== 'wrong_card') return { text: JSON.stringify({ status: mode, cards: [], closing: '', safety_type: mode === 'safety' ? 'self_harm' : 'none', reply: mode === 'need_question' ? '어떤 관계에서 마음이 쓰이는지 한 가지만 더 알려 줄래요?' : mode === 'out_of_scope' ? '저는 연애 고민을 카드로 읽어 드려요.' : '당신이 방금 한 말이 마음에 걸려요.' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        if (req.stage === 'check') return { text: JSON.stringify({ status: 'reading', cards: [], closing: '', safety_type: 'none', reply: '' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+        const cards = mode === 'wrong_card' ? [{ name: '없는 카드', orientation: '정방향', reading: 'x' }] : req.cards!.map((x) => ({ name: x.name, orientation: x.orientation, reading: '붙잡는 마음과 놓고 싶은 마음이 함께 있는 것 같아요.' }));
+        return { text: JSON.stringify({ status: 'reading', cards, closing: '인연의 흐름에서는 생각과 직감의 기운이 엇갈리는 것으로 읽을 수 있어요.', safety_type: 'none', reply: '' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
       },
       { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
     );
@@ -1236,7 +1236,10 @@ describe('/v1 아르카 타로: 로그인·회차·추첨·해석·차감 (노�
     expect(new Set(shown.cards.map((x: { id: number }) => x.id)).size).toBe(5);
     expect(shown.cards.map((x: { position: string }) => x.position)).toEqual(['지금의 상황', '내 마음', '상대의 기운', '걸리는 것', '다가오는 흐름']);
     expect(shown.lines).toHaveLength(5);
-    expect((await post(`/v1/tarot/rounds/${five}/read`, { question: '다시 만나도 괜찮을까요?' })).body).toMatchObject({ charged: 10, account: { credits: 90 } });
+    const fiveRead = await post(`/v1/tarot/rounds/${five}/read`, { question: '다시 만나도 괜찮을까요?' });
+    expect(fiveRead.body).toMatchObject({ charged: 10, account: { credits: 90 } });
+    // 카드마다 말풍선 하나 + 마지막 말풍선 하나
+    expect(fiveRead.body!.reply.split('\n')).toHaveLength(6);
     expect(lastUser).toContain('"reply_max":900');
     // 확장: 정상 저장된 자유 질문 한 장에만
     const base = uuid();

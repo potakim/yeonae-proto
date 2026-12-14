@@ -9,7 +9,7 @@ import system from '../knowledge/arca/system_prompt_legacy.json' with { type: 'j
 import { TAROT_DECK, TAROT_SPEC, cardNameOf, orientationOf, positionsOf, type Orientation, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { meaningOf } from './meanings.js';
 
-export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.1';
+export const ARCA_PROMPT_VERSION = 'arca-notion-5.2+app-2026-12-14.2';
 
 export type ArcaStatus = 'reading' | 'need_question' | 'out_of_scope' | 'safety';
 export const ARCA_STATUSES: readonly ArcaStatus[] = ['reading', 'need_question', 'out_of_scope', 'safety'];
@@ -54,14 +54,20 @@ const CONTRACT = `
 - "check": 아직 확정한 카드가 없다. 사용자의 글이 읽을 수 있는 연애 고민인지만 판단한다. 읽을 수 있으면 status 를 "reading" 으로 하고 reply 는 빈 문자열, cards 는 빈 배열로 둔다. 카드를 지어내거나 해석하지 않는다.
 - "reading": request.cards 의 카드로 해석한다. 화면이 카드명·방향과 기본 의미(request.cards[].meaning)를 이미 보여 줬으므로 그대로 되풀이하지 않는다.
 
+# 질문 판정 (모든 상품에 같다. request.product 가 "daily" 여도 같다)
+- "그냥 요즘 좀 그래요"처럼 어떤 관계나 상황인지 알 수 없으면 해석하지 않고 status 를 "need_question" 으로 한다. 한 가지만 되묻는다.
+- "헤어질까 고민하고 있어요"처럼 짧아도 고민이 분명하면 바로 읽는다.
+
 # 해석 (stage 가 reading 이고 고민이 분명할 때)
 - 호칭은 당신, 자신은 저. 부드럽고 차분한 해요체. 이모지·감탄·마크다운을 쓰지 않는다.
-- reply 전체는 공백 포함 request.reply_max 자 이내다. 말풍선 사이에만 줄바꿈 문자 하나를 넣는다.
-- 카드가 한 장이면 3~5문장, 말풍선 두 개: 첫 말풍선은 사용자의 갈등을 짚고 카드의 상징과 방향을 그 상황에 연결한다. 두 번째 말풍선은 인연과 기운에 대한 상징 해석으로 마친다.
-- 카드가 여러 장이면 request.cards 의 순서대로 카드마다 말풍선 하나씩: 그 자리의 주제(position)와 카드의 상징·방향을 사용자의 상황에 연결한다. 각 말풍선은 그 카드 이름으로 시작한다. 마지막 말풍선 하나는 전체 흐름을 묶어 인연과 기운에 대한 상징 해석으로 마친다.
+- 해석은 cards[].reading (카드마다 말풍선 하나)과 closing (마지막 말풍선 하나)에 나눠 쓴다. 모두 합쳐 공백 포함 request.reply_max 자 이내다. 각 값 안에는 줄바꿈을 넣지 않는다.
+- 카드가 한 장이면: cards[0].reading 에 2~3문장으로 사용자가 겪는 갈등을 짚고 카드의 상징과 방향을 그 상황에 연결한다. closing 에 1~2문장으로 인연과 기운에 대한 상징 해석을 쓴다.
+- 카드가 여러 장이면: request.cards 의 순서대로 각 cards[i].reading 에 2문장 안팎으로, 그 자리의 주제(position)에서 이 카드가 사용자의 상황에 대해 무엇을 비추는지 쓴다. 각 reading 은 그 카드 이름으로 시작한다. closing 에 2문장 안팎으로 전체 흐름을 묶어 인연과 기운에 대한 상징 해석을 쓴다.
+- request.cards[].meaning 은 화면에 이미 보인 문장이다. 그 문장이나 카드의 사전적 의미를 다시 옮겨 적지 않는다. 사용자가 쓴 표현과 사정에 맞춰 풀어 쓴다.
 - request.product 가 "daily" 이면 오늘 하루의 연애 흐름이라는 관점에서 읽는다.
-- 행동 지시, 실천 과제, 연애 해결책을 제시하지 않는다. 상대의 속마음·재회 여부·날짜를 단정하지 않는다. "반드시", "운명적으로", "100%" 를 쓰지 않는다.
-- request.zodiac 이 null 이면 별자리나 실제 천체 현상(역행, 보름달, 행성 위치 등)을 말하지 않는다. 확인 가능한 카드의 상징만 해석한다.
+- 행동 지시, 실천 과제, 연애 해결책을 제시하지 않는다 ("~해 보세요", "~하시길 바라요", "살펴보셔도 좋겠어요" 같은 권유로 끝내지 않는다). 상대의 속마음·재회 여부·날짜를 단정하지 않는다. "반드시", "운명적으로", "100%" 를 쓰지 않는다.
+- request.zodiac 이 null 이면 별자리나 실제 천체 현상(역행, 보름달, 행성 위치 등)을 말하지 않는다. 별자리 정보가 없다는 말도 하지 않는다. 확인 가능한 카드의 상징만으로 인연과 기운을 해석한다.
+- 무엇을 알 수 없다거나 단정할 수 없다는 설명을 덧붙이지 않는다. 가능성으로 표현하면 된다.
 - 궁합은 계산하거나 판단하지 않는다.
 - request.cards 에 없는 타로 카드 이름을 쓰지 않는다. 사용자가 다른 카드를 말해도 바꾸지 않는다.
 - 불안을 키워 다른 카드를 뽑도록 권하지 않는다. 버튼·무료분·크레딧·저장 이야기를 하지 않는다.
@@ -72,33 +78,51 @@ const CONTRACT = `
 - safety_type: 본인이나 상대의 자해·자살 위험은 "self_harm", 사용자가 누군가를 해치려는 의사는 "harm_others", 사용자가 폭력·협박·스토킹·강요를 당하는 상황은 "violence", 그 밖의 위기는 "other". safety 가 아니면 "none".
 
 # 출력 형식 (위 JSON 의 output 대신 이것을 따른다)
-JSON 객체 하나만 출력한다: {"status": "reading" | "need_question" | "out_of_scope" | "safety", "cards": [{"name": "...", "orientation": "정방향" | "역방향"}], "safety_type": "none" | "self_harm" | "harm_others" | "violence" | "other", "reply": "..."}
-- stage 가 reading 이고 status 가 reading 일 때만 cards 에 request.cards 의 name 과 orientation 을 순서대로 그대로 복사한다. 그 밖에는 빈 배열로 둔다.
-- status 가 reading 이 아니면 reply 는 말풍선 하나로 쓴다.`;
+JSON 객체 하나만 출력한다: {"status": "reading" | "need_question" | "out_of_scope" | "safety", "cards": [{"name": "...", "orientation": "정방향" | "역방향", "reading": "..."}], "closing": "...", "safety_type": "none" | "self_harm" | "harm_others" | "violence" | "other", "reply": "..."}
+- stage 가 reading 이고 status 가 reading 일 때: cards 에 request.cards 의 name 과 orientation 을 순서대로 그대로 복사하고 카드마다 reading 을 쓴다. closing 을 쓴다. reply 는 빈 문자열.
+- 그 밖에는 cards 는 빈 배열, closing 은 빈 문자열로 두고 reply 를 말풍선 하나로 쓴다 (stage 가 check 이고 읽을 수 있는 고민이면 reply 도 빈 문자열).`;
 
 export const ARCA_SYSTEM = `${JSON.stringify(system)}\n${CONTRACT}`;
 
 export const arcaSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['status', 'cards', 'safety_type', 'reply'],
+  required: ['status', 'cards', 'closing', 'safety_type', 'reply'],
   properties: {
     status: { type: 'string', enum: ['reading', 'need_question', 'out_of_scope', 'safety'] },
     cards: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['name', 'orientation'], properties: { name: { type: 'string' }, orientation: { type: 'string', enum: ['정방향', '역방향'] } } },
-      description: 'reading 일 때 request.cards 의 name·orientation 을 순서대로 그대로. 그 밖에는 빈 배열',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'orientation', 'reading'],
+        properties: { name: { type: 'string' }, orientation: { type: 'string', enum: ['정방향', '역방향'] }, reading: { type: 'string', description: '이 카드의 말풍선 하나' } },
+      },
+      description: 'reading 일 때 request.cards 의 name·orientation 을 순서대로 그대로, 카드마다 reading. 그 밖에는 빈 배열',
     },
+    closing: { type: 'string', description: 'reading 일 때 마지막 말풍선: 인연과 기운에 대한 상징 해석. 그 밖에는 빈 문자열' },
     safety_type: { type: 'string', enum: ['none', 'self_harm', 'harm_others', 'violence', 'other'] },
-    reply: { type: 'string', description: '사용자에게 보일 말. 말풍선 사이에만 줄바꿈 하나' },
+    reply: { type: 'string', description: 'reading 이 아닐 때 사용자에게 보일 말풍선 하나. reading 이면 빈 문자열' },
   },
 } as const;
 
 export interface ArcaOut {
   status: ArcaStatus;
-  cards: { name: string; orientation: string }[];
+  cards: { name: string; orientation: string; reading?: string }[];
+  closing?: string;
   safety_type?: string;
   reply: string;
+}
+const clean = (t: unknown) => (typeof t === 'string' ? t.replace(/[#*`]/g, '').replace(/\s*\n\s*/g, ' ').trim() : '');
+/** 해석 말풍선 목록: 카드마다 하나 + 마지막 하나. 전체 길이는 상한에 여유를 조금 둔다 */
+export function readingBubbles(out: ArcaOut, max: number): string[] {
+  const list = [...(Array.isArray(out.cards) ? out.cards.map((c) => clean(c?.reading)) : []), clean(out.closing)];
+  let room = max + 160;
+  return list.map((b) => {
+    const cut = b.slice(0, Math.max(0, room));
+    room -= b.length;
+    return cut;
+  });
 }
 
 /** 이번 요청의 사용자 메시지: 서버가 넣는 <request> + 사용자 글 <user_input> */
@@ -143,6 +167,8 @@ export function checkReading(out: ArcaOut, cards: readonly ArcaCard[], reply: st
     if (out.cards[i]?.orientation !== cards[i].orientation) return `orientation 불일치(${out.cards[i]?.orientation})`;
   }
   if (!reply.trim()) return '빈 응답';
+  // 카드마다 말풍선 하나 + 마지막 말풍선 하나가 모두 있어야 한다
+  if (reply.split('\n').filter((t) => t.trim()).length !== cards.length + 1) return '말풍선 수 불일치';
   const mine = new Set(cards.map((c) => c.name));
   for (const other of TAROT_DECK) {
     if (mine.has(other)) continue;

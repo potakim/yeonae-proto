@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import examples from '../../../server/knowledge/arca/response_examples.json';
 import system from '../../../server/knowledge/arca/system_prompt_legacy.json';
 import { TAROT_MEANINGS } from '../../../server/arca/meanings';
-import { ARCA_GREETING as SERVER_GREETING, ARCA_SYSTEM, arcaUserMessage, bubblesOf, cardsOf, checkReading, revealLines } from '../../../server/arca/prompt';
+import { ARCA_GREETING as SERVER_GREETING, ARCA_SYSTEM, arcaUserMessage, bubblesOf, cardsOf, checkReading, readingBubbles, revealLines } from '../../../server/arca/prompt';
 import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_PRICE } from '../../data/pricing';
 import { TAROT_DECK, TAROT_SPEC, cardImage, positionsOf } from '../../data/tarot/cards';
 import { ARCA_ASK, ARCA_GREETING, ARCA_GREETING_MEMBER } from '../../data/tarot/lines';
@@ -61,11 +61,15 @@ describe('아르카 프롬프트 (노션 5.2 JSON 원문 + 7.6~7.8 확정 규칙
     expect(checkReading({ ...ok, cards: [{ name: '연인', orientation: '역방향' }] }, cards, reply)).toMatch(/card 불일치/);
     expect(checkReading({ ...ok, cards: [{ name: '여사제', orientation: '정방향' }] }, cards, reply)).toMatch(/orientation 불일치/);
     expect(checkReading({ ...ok, cards: [] }, cards, reply)).toMatch(/카드 수 불일치/);
-    expect(checkReading(ok, cards, '컵 3 카드가 함께 보여요.')).toMatch(/다른 카드 해석\(컵 3\)/);
-    expect(checkReading(ok, cards, '힘을 내도 괜찮은 때로 읽혀요.')).toBeNull();
-    expect(checkReading(ok, cards, '반드시 다시 만나게 돼요.')).toBe('단정 표현');
-    expect(checkReading(ok, cards, 'reply_max 는 320 이에요.')).toBe('지침 문구 노출');
+    expect(checkReading(ok, cards, '컵 3 카드가 함께 보여요.\n둘째.')).toMatch(/다른 카드 해석\(컵 3\)/);
+    expect(checkReading(ok, cards, '힘을 내도 괜찮은 때로 읽혀요.\n둘째.')).toBeNull();
+    expect(checkReading(ok, cards, '반드시 다시 만나게 돼요.\n둘째.')).toBe('단정 표현');
+    expect(checkReading(ok, cards, 'reply_max 는 320 이에요.\n둘째.')).toBe('지침 문구 노출');
     expect(checkReading(ok, cards, '  ')).toBe('빈 응답');
+    expect(checkReading(ok, cards, '말풍선이 하나뿐이에요.')).toBe('말풍선 수 불일치');
+    // 카드마다 하나 + 마지막 하나로 조립한다. 값 안의 줄바꿈과 마크다운 기호는 지운다
+    expect(readingBubbles({ status: 'reading', cards: [{ name: '여사제', orientation: '역방향', reading: '첫째\n**이어서**' }], closing: '마무리', reply: '' }, 320)).toEqual(['첫째 이어서', '마무리']);
+    for (const rule of ['별자리 정보가 없다는 말도 하지 않는다', '다시 옮겨 적지 않는다', '모든 상품에 같다']) expect(ARCA_SYSTEM).toContain(rule);
   });
   it('말풍선은 줄바꿈으로 나누고, 노션의 상태별 응답 예시는 형식에 맞는다', () => {
     expect(bubblesOf('하나예요.\n\n둘이에요. **셋**', 320)).toEqual(['하나예요.', '둘이에요. 셋']);

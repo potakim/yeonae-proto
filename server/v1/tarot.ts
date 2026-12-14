@@ -12,7 +12,7 @@ import { LOGIN_LINES, TAROT_FOLLOW_FREE, TAROT_PRICE } from '../../src/data/pric
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
-import { ARCA_PROMPT_VERSION, ARCA_SAFETY_LINE, ARCA_STATUSES, ARCA_SYSTEM, arcaSchema, arcaUserMessage, bubblesOf, cardsOf, checkReading, revealLines, type ArcaOut, type ArcaStatus } from '../arca/prompt.js';
+import { ARCA_PROMPT_VERSION, ARCA_SAFETY_LINE, ARCA_STATUSES, ARCA_SYSTEM, arcaSchema, arcaUserMessage, bubblesOf, cardsOf, checkReading, readingBubbles, revealLines, type ArcaOut, type ArcaStatus } from '../arca/prompt.js';
 import { openJson, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import { actorSettings, tarotRounds } from '../db/schema.js';
@@ -289,7 +289,7 @@ export function mountTarot(x: TarotMount): void {
         const reply = bubblesOf(out.data.reply, 320).join(' ');
         return c.json({ status, reply: status === 'safety' ? withSafetyNote(reply || ARCA_SAFETY_LINE, noteOf(out.data.safety_type, text)) : reply, charged: null, account });
       }
-      const reply = bubblesOf(out.data.reply, max).join('\n');
+      const reply = readingBubbles(out.data, max).join('\n');
       const why = checkReading(out.data, cards, reply);
       if (why) {
         failed.push(why);
