@@ -11,6 +11,7 @@ const T = {
   observe: '상대는 검사를 하지 않았어요. 직접 본 모습을 적어 주세요. 상대의 유형은 정하지 않아요.',
   undecided: '이번 검사에서는 뚜렷한 유형이 나타나지 않아 유형으로 비교하기 어려워요. 무료로 다시 검사하거나, 적어 주신 행동을 중심으로 볼 수 있어요.',
   retest: '다시 검사하기 (무료)',
+  noBasis: '이번 검사에서는 대부분 ‘보통이다’로 답해서 두 분을 비교할 근거가 부족해요. 무료로 다시 검사한 뒤에 비교할 수 있어요.',
   failed: '비교 결과를 받지 못했어요. 크레딧은 쓰지 않았어요.',
 };
 
@@ -19,13 +20,13 @@ const T = {
  * 상품을 고르면 비교할 항목과 결과 예시를 먼저 보여 준다 → 상대의 모습을 적는다 → 로그인 → 6크레딧 확인 → 결과.
  * 유형이 뚜렷하지 않으면 무료 재검사 또는 행동 중심 해석을 먼저 권한다.
  */
-export default function CompareSheet({ store, mine, undecided, onDone, onRetest, onClose }: { store: SessionStore; mine: string; undecided: boolean; onDone: (r: CompareResult) => void; onRetest: () => void; onClose: () => void }) {
+export default function CompareSheet({ store, mine, undecided, noBasis, onDone, onRetest, onClose }: { store: SessionStore; mine: string; undecided: boolean; /** 유형도 뚜렷하지 않고 분명하게 답한 연애 문항도 없다: 비교를 팔지 않고 무료 재검사만 권한다 */ noBasis: boolean; onDone: (r: CompareResult) => void; onRetest: () => void; onClose: () => void }) {
   const [obs, setObs] = useState<Record<CompareItemId, string>>({ contact: '', affection: '', conflict: '' });
   const [id] = useState(() => crypto.randomUUID());
   const [pay, setPay] = useState<{ price: number; credits: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = COMPARE_ITEMS.every((i) => obs[i.id].trim());
+  const ready = !noBasis && COMPARE_ITEMS.every((i) => obs[i.id].trim());
   const run = async (confirm: boolean) => {
     if (busy || !ready) return;
     setError(null);
@@ -52,9 +53,9 @@ export default function CompareSheet({ store, mine, undecided, onDone, onRetest,
         <h3>{T.title}</h3>
         <p>{T.scope}</p>
         <p className="hint">결과 예시: {COMPARE_LINES.example}</p>
-        {undecided && <p className="hint">{T.undecided}</p>}
-        <p className="hint">{T.observe}</p>
-        {COMPARE_ITEMS.map((i) => (
+        {noBasis ? <p className="hint">{T.noBasis}</p> : undecided && <p className="hint">{T.undecided}</p>}
+        {!noBasis && <p className="hint">{T.observe}</p>}
+        {!noBasis && COMPARE_ITEMS.map((i) => (
           <label key={i.id} className="compare-field">
             <strong>{i.title}</strong>
             <span>{i.ask}</span>
@@ -74,7 +75,7 @@ export default function CompareSheet({ store, mine, undecided, onDone, onRetest,
                 {busy ? '비교하는 중…' : `${pay.price}크레딧으로 비교 보기`}
               </button>
             )
-          ) : (
+          ) : noBasis ? null : (
             <button className="btn-primary" disabled={busy || !ready} onClick={() => void run(false)}>
               {COMPARE_LINES.buy} · {COMPARE_PRICE}
             </button>

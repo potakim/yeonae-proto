@@ -1765,6 +1765,8 @@ describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저�
     await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mine: '"연락이 없으면 먼저 연락한다" → 그렇다', mode: 'behavior', confirm: true });
     expect(system).toContain('"mode":"behavior"');
     expect(system).toContain('연락이 없으면 먼저 연락한다');
+    // 유형도 뚜렷하지 않고 분명하게 답한 문항도 없으면 팔지 않는다
+    expect((await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mine: '검사에서 답한 연애 행동: 분명하게 답한 문항이 없음', mode: 'behavior', confirm: true })).body!.code).toBe('retest');
     expect((await s.call('GET', '/v1/haein/compares', t, undefined, h)).body!.items).toHaveLength(2);
   });
 });

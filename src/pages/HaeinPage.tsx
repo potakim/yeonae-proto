@@ -408,6 +408,7 @@ export default function HaeinPage({ character, session, onCounsel }: { character
           store={store}
           mine={[verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4 ? '' : verdictSummary(verdictOf(msgs[compareFor].haein!.answers!)), `검사에서 답한 연애 행동: ${answeredBehaviors(msgs[compareFor].haein!.answers!) || '분명하게 답한 문항이 없음'}`].filter(Boolean).join('\n')}
           undecided={verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4}
+          noBasis={verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4 && !answeredBehaviors(msgs[compareFor].haein!.answers!)}
           onClose={() => setCompareFor(null)}
           onRetest={() => {
             setCompareFor(null);

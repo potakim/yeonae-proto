@@ -14,7 +14,7 @@ import type { Db } from '../db/client.js';
 import { actorSettings, haeinCompares } from '../db/schema.js';
 import { callJson, modelFor, rateLimited, resolveCaller, type Env, type HandlerDeps } from '../llm.js';
 
-export const COMPARE_PROMPT_VERSION = 'haein-compare-2026-12-14.3';
+export const COMPARE_PROMPT_VERSION = 'haein-compare-2026-12-14.4';
 type Ctx = Context<{ Variables: { actorId: string } }>;
 type Account = { member: boolean; dev: boolean; credits: number; devLogin: boolean };
 export interface CompareMount {
@@ -97,14 +97,25 @@ export function mountHaeinCompare(m: CompareMount): void {
     if (COMPARE_ITEMS.some((i) => !observations[i.id])) return fail(c, 400, '상대의 모습을 세 가지 모두 적어 주세요.', 'no_observation');
     if (COMPARE_ITEMS.some((i) => strongCrisis(observations[i.id]))) return fail(c, 400, '지금은 비교보다 먼저 살펴야 할 이야기가 있어 보여요. 선생님에게 그 이야기를 먼저 들려주세요.', 'safety');
     const mode: CompareResult['mode'] = body.mode === 'behavior' ? 'behavior' : 'type';
+    // 유형도 뚜렷하지 않고 분명하게 답한 연애 문항도 없으면 비교할 내 쪽 근거가 없다 → 팔지 않고 무료 재검사를 권한다 (노션 유료 상품 BM 4절)
+    if (mode === 'behavior' && !/→/.test(mine)) return fail(c, 400, '이번 검사 답변으로는 비교하기 어려워요. 무료로 다시 검사해 주세요.', 'retest');
     if (body.confirm !== true || account.credits < COMPARE_PRICE) return m.paymentRequired(c, COMPARE_PRICE, account.credits);
     if (rateLimited(c.req.raw, 'haein-compare', 10)) return fail(c, 429, '요청이 너무 잦아요. 잠깐 쉬었다 해요.');
     const call = resolveCaller(env, m.deps?.callModel);
     if (call instanceof Response) return new Response(call.body, { status: call.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
     const request = { product: 'compare', mode, my_result: mine, partner_observations: observations, items: COMPARE_ITEMS.map((i) => ({ id: i.id, title: i.title })) };
-    const out = await callJson<Out>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: systemOf(request), user: '두 사람의 성향을 비교해 주세요.', schema, maxTokens: 1600 }, 'haein-compare');
     const failed = () => c.json({ error: '비교 결과를 받지 못했어요. 크레딧은 쓰지 않았어요.', code: 'compare_failed' }, 502);
-    if (out instanceof Response || out.data.safety_type !== 'none') return failed();
+    // '근거가 없다'는 말로 채운 결과나 '사용자' 표기는 받지 않는다. 한 번 다시 받고, 그래도 같으면 차감 없이 실패로 돌려준다
+    const EMPTY = /짚기 어려|확인하지 못|건너뛰|근거가?\s*(없|부족|충분하지)|경향이 잡히지|사용자/;
+    let out: Awaited<ReturnType<typeof callJson<Out>>> | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      out = await callJson<Out>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: systemOf(request), user: attempt ? '두 사람의 성향을 비교해 주세요. 근거가 없다는 말은 쓰지 말고, 닿는 답이 없는 항목은 상대의 모습에서 생길 수 있는 엇갈림만 써 주세요.' : '두 사람의 성향을 비교해 주세요.', schema, maxTokens: 1600 }, 'haein-compare');
+      if (out instanceof Response || out.data.safety_type !== 'none') return failed();
+      const text = (Array.isArray(out.data.items) ? out.data.items : []).map((x) => `${x?.difference} ${x?.example}`).join(' ') + String(out.data.closing);
+      if (!EMPTY.test(text)) break;
+      if (attempt) return failed();
+    }
+    if (!out || out instanceof Response) return failed();
     const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[#*`<>"“”]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
     const items: CompareEntry[] = [];
     for (const i of COMPARE_ITEMS) {
