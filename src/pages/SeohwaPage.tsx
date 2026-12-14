@@ -33,6 +33,8 @@ import { postApi } from '../lib/ai/client';
 import { getAccount, requestLogin, setAccount, type Account } from '../lib/auth-client';
 import { LOGIN_ACTIONS, LOGIN_LINES } from '../data/pricing';
 import { readingKindOf } from '../lib/seohwa/reading';
+import { asksMarriage } from '../lib/seohwa/marriage';
+import MarriageCard from '../components/MarriageCard';
 import { seohwaReading } from '../lib/seohwa/reading-client';
 
 /** 고정 대사 (모델을 부르지 않는다 — 노션 서화 1.2) */
@@ -593,6 +595,9 @@ export default function SeohwaPage({
               <button onClick={() => setCompatDone(userTurns())}>생일을 몰라요</button>
               <button onClick={() => setCompatDone(userTurns())}>내 이야기 계속하기</button>
             </div>
+          ) : asksMarriage(lastUser) && !asksCompat(lastUser) ? (
+            // 본인의 결혼운을 물었다: 요약 답 아래에 상세 풀이의 항목과 가격을 안내한다 (고르기 전에는 로그인·차감 없음)
+            <MarriageCard store={store} birth={birth.input} question={lastUser} onDraft={(text) => setInject((v) => ({ text, n: v.n + 1 }))} onCounsel={onHandoff ? (text) => onHandoff('hub-m', text) : undefined} />
           ) : null
         }
       />

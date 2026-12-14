@@ -113,11 +113,11 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 }
 
 describe('마이그레이션', () => {
-  it('표 18개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
+  it('표 19개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql', '0016_kakao_cases.sql', '0017_seohwa_marriage.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
-    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
+    expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'kakao_cases', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_marriage', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
   });
 });
@@ -1648,5 +1648,76 @@ describe('/v1 진실우 탐정: 견적·의뢰·리포트·후속 채팅 (노션
     const m = calls();
     expect((await post(`/v1/kakao/cases/${paid}/chat`, { content: '죽고 싶어요' })).body).toMatchObject({ intent: 'safety', counted: null });
     expect(calls()).toBe(m);
+  });
+});
+
+describe('/v1 서화 결혼운 상세 풀이: 단품·종합, 같은 조건 재사용, 확인 뒤 차감 (노션 서화 1.5.2·4절)', () => {
+  const h = { 'x-access-code': 'code' };
+  const birth = { year: 1990, month: 5, day: 20, hour: 9, minute: 30, isLunar: false, isLeapMonth: false, gender: 'female' };
+  const reqOf = (system: string) => JSON.parse(system.slice(system.lastIndexOf('<request>') + 9, system.lastIndexOf('</request>')));
+  const open = async () => {
+    let calls = 0;
+    let last = { system: '', user: '' };
+    let timing = '혼인 얘기는 서두르지 말고 살림 기준이 맞을 때 꺼내 봐.';
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        last = { system: String(args.system), user: String(args.user) };
+        return { text: JSON.stringify({ spouse_line: '말수는 적어도 챙기는 손이 빠른 사람', items: reqOf(last.system).requested_items.map((i: { id: string }) => ({ id: i.id, text: i.id === 'timing' ? timing : `${i.id} 풀이야.`, basis: ['일지 관성'] })), safety_type: 'none' }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    return { s, post: (path: string, body?: unknown) => s.call('POST', path, t, body, h), get: (path: string) => s.call('GET', path, t, undefined, h), calls: () => calls, last: () => last, setTiming: (v: string) => (timing = v) };
+  };
+
+  it('열어 보기는 로그인·차감 없이 가격만. 단품은 로그인 → 가격 확인 → 저장될 때 한 번 차감하고, 다시 요청하면 그대로 돌려준다', async () => {
+    const { post, get, calls, last } = await open();
+    const state = await post('/v1/seohwa/marriage/state', { birth });
+    expect(state.body).toMatchObject({ report: null, fullPrice: 15 });
+    expect(state.body!.period).toMatch(/^\d{4}~\d{4}$/);
+    expect(state.body!.items.map((i: { price: number | null }) => i.price)).toEqual([5, 4, 4, 4, 4, 4, null, null]);
+    expect((await post('/v1/seohwa/marriage/buy', { birth, item: 'timing', confirm: true })).body).toMatchObject({ code: 'login_required', error: '결혼운 상세 풀이를 보려면 로그인이 필요해요' });
+    await post('/v1/dev/login');
+    expect((await post('/v1/seohwa/marriage/buy', { birth, item: 'money', confirm: true })).body!.code).toBe('full_only');
+    const ask = await post('/v1/seohwa/marriage/buy', { birth, item: 'timing' });
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ price: 5, credits: 100 });
+    expect(calls()).toBe(0);
+    const paid = await post('/v1/seohwa/marriage/buy', { birth, item: 'timing', confirm: true, question: '난 몇 년에 결혼할까?' });
+    expect(paid.status).toBe(201);
+    expect(paid.body).toMatchObject({ charged: 5, account: { credits: 95 }, fullPrice: 10, report: { owned: ['timing'], full: false, spouseLine: '말수는 적어도 챙기는 손이 빠른 사람' } });
+    expect(paid.body!.report.items.timing.text).toContain('살림 기준');
+    // 서버가 계산한 5개 연도의 근거와 후보 연도(최대 2개)를 넘긴다
+    const req = reqOf(last().system);
+    expect(req.year_facts).toHaveLength(5);
+    expect(req.candidate_years.length).toBeLessThanOrEqual(2);
+    expect(req.requested_items.map((i: { id: string }) => i.id)).toEqual(['timing']);
+    const n = calls();
+    expect((await post('/v1/seohwa/marriage/buy', { birth, item: 'timing', confirm: true })).body).toMatchObject({ charged: 0, replayed: true });
+    expect(calls()).toBe(n);
+    expect((await get('/v1/seohwa/marriage')).body!.items).toHaveLength(1);
+    // 원국이 다르면 다른 결과다
+    expect((await post('/v1/seohwa/marriage/state', { birth: { ...birth, day: 21 } })).body).toMatchObject({ report: null, fullPrice: 15 });
+  });
+
+  it('종합 리포트는 이미 산 단품 값을 빼고 남은 항목만 쓴다. 근거 없는 연도가 나오면 받지 않고 차감하지 않는다', async () => {
+    const { post, last, setTiming } = await open();
+    await post('/v1/dev/login');
+    await post('/v1/seohwa/marriage/buy', { birth, item: 'personality', confirm: true });
+    await post('/v1/seohwa/marriage/buy', { birth, item: 'job', confirm: true });
+    expect((await post('/v1/seohwa/marriage/buy', { birth, item: 'full' })).body).toMatchObject({ price: 7, credits: 92 });
+    setTiming('1999년에 혼인하겠구나.');
+    const bad = await post('/v1/seohwa/marriage/buy', { birth, item: 'full', confirm: true });
+    expect(bad.status).toBe(502);
+    expect(bad.body!.code).toBe('reading_failed');
+    setTiming('살림을 함께 정할 마음이 설 때가 혼인 얘기가 익는 때야.');
+    const full = await post('/v1/seohwa/marriage/buy', { birth, item: 'full', confirm: true });
+    expect(full.body).toMatchObject({ charged: 7, account: { credits: 85 }, fullPrice: 0, report: { full: true, paid: 15 } });
+    expect(Object.keys(full.body!.report.items).sort()).toEqual(['check', 'conflict', 'family', 'job', 'money', 'personality', 'place', 'timing']);
+    const req = reqOf(last().system);
+    expect(req.requested_items.map((i: { id: string }) => i.id)).toEqual(['timing', 'place', 'family', 'conflict', 'money', 'check']);
+    expect(Object.keys(req.already_written).sort()).toEqual(['job', 'personality']);
+    expect(full.body!.items.every((i: { owned: boolean }) => i.owned)).toBe(true);
   });
 });

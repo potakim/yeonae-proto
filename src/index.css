@@ -4963,3 +4963,36 @@ button.chart-cell {
   text-align: center;
   cursor: pointer;
 }
+
+/* 서화 결혼운 상세 풀이 */
+.marriage-group h4 {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.marriage-item {
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+}
+.marriage-head {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.marriage-head small {
+  flex: none;
+  color: var(--text-3);
+}
+.marriage-body {
+  padding: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

@@ -218,6 +218,23 @@ export const kakaoCases = pgTable('kakao_cases', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
+/** 서화 결혼운 상세 풀이: 같은 원국·같은 조회 기간의 결과 한 건 */
+export const seohwaMarriage = pgTable(
+  'seohwa_marriage',
+  {
+    actorId: uuid('actor_id').notNull(),
+    conditionSig: text('condition_sig').notNull(),
+    period: text('period').notNull(),
+    owned: text('owned').notNull().default(''),
+    fullReport: boolean('full_report').notNull().default(false),
+    paid: integer('paid').notNull().default(0),
+    contentEnc: bytea('content_enc').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.conditionSig, t.period] })],
+);
+
 /** 상담사별 전용 4턴 중 쓴 수 */
 export const counselorTurns = pgTable(
   'counselor_turns',

@@ -1,3 +1,4 @@
+import { MARRIAGE_ITEMS } from '../lib/seohwa/marriage';
 import { useEffect, useState } from 'react';
 import type { HubCharacter } from '../App';
 import { CHARACTERS, nameOf, type Character } from '../data/characters';
@@ -85,12 +86,17 @@ export function MyTab() {
   }, [account.member]);
   // 타로 결과 (서버 보관): 카드·방향·질문·날짜. 다시 여는 것은 무료다
   const [kakaos, setKakaos] = useState<{ id: string; tier: string; stats: { period: { from: string; to: string }; valid: number }; report: { finding: string; insight: string }; at: string }[]>([]);
+  const [marriages, setMarriages] = useState<{ period: string; spouseLine: string; years: number[]; owned: string[]; items: Record<string, { text: string } | undefined>; at: string }[]>([]);
   const [tarots, setTarots] = useState<{ id: string; product: string; cards: { id: number; name: string; orientation: string; position: string }[]; question: string[]; reading: string | null; at: string }[]>([]);
   useEffect(() => {
     const f = (store as { feature?: <T>(m: 'GET', p: string) => Promise<T> | null }).feature;
     void f
       ?.call(store, 'GET', '/v1/tarot/rounds')
       ?.then((r) => setTarots((r as { items: typeof tarots }).items ?? []))
+      .catch(() => {});
+    void f
+      ?.call(store, 'GET', '/v1/seohwa/marriage')
+      ?.then((r) => setMarriages((r as { items: typeof marriages }).items ?? []))
       .catch(() => {});
     void f
       ?.call(store, 'GET', '/v1/kakao/cases')
@@ -136,7 +142,7 @@ export function MyTab() {
         </button>
         <button className="my-row" aria-expanded={open === 'vault'} onClick={() => setOpen(open === 'vault' ? null : 'vault')}>
           <span>보관함</span>
-          <span className="my-note">저장된 결과 {analyses.length + talismans.length + tarots.length + kakaos.length}개</span>
+          <span className="my-note">저장된 결과 {analyses.length + talismans.length + tarots.length + kakaos.length + marriages.length}개</span>
         </button>
         {open === 'vault' && (
           <div className="my-panel">
@@ -168,6 +174,26 @@ export function MyTab() {
                     <p>“{t.question[t.question.length - 1] ?? ''}”</p>
                     {(t.reading ?? '').split('\n').map((line, i) => (
                       <p key={i}>{line}</p>
+                    ))}
+                  </details>
+                ))}
+              </div>
+            )}
+            {marriages.length > 0 && (
+              <div className="memory-list">
+                <strong>결혼운</strong>
+                {marriages.map((m) => (
+                  <details key={m.period + m.at} className="memory-item">
+                    <summary>
+                      {m.period}년 · {m.spouseLine}
+                    </summary>
+                    {MARRIAGE_ITEMS.filter((i) => m.items[i.id]).map((i) => (
+                      <p key={i.id}>
+                        <strong>
+                          {i.no} {i.title}
+                        </strong>{' '}
+                        {m.items[i.id]!.text}
+                      </p>
                     ))}
                   </details>
                 ))}

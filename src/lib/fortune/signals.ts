@@ -279,6 +279,13 @@ export function monthsOfSaeun(year: number) {
   });
 }
 
+/** 한 해의 세운 신호 (입춘 다음 날의 연주로 본다) */
+export function annualSignal(ctx: NatalContext, year: number) {
+  const ipchun = kstDate(getSolarTermsOfYear(year).find((t) => t.index === 2)!.date);
+  const yp = calculateFourPillars({ ...addDays(ipchun, 1), hour: 12, minute: 0 });
+  return { year, ...flowSignal(ctx, 'year', yp.year.heavenlyStem, yp.year.earthlyBranch) };
+}
+
 export function yearlySignals(ctx: NatalContext, reference: Ymd, currentLuck: { stem: HeavenlyStem; branch: EarthlyBranch } | null) {
   const y = saeunYearOf(reference);
   const ipchun = kstDate(getSolarTermsOfYear(y).find((t) => t.index === 2)!.date);
