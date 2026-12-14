@@ -17,6 +17,7 @@ import { claimMemorySheet, setMemory } from '../lib/settings-client';
 import { useSessionStore } from '../lib/sessions/context';
 import { dateTitle, type Session, type TurnInfo } from '../lib/sessions/store';
 import ChatSidebar from '../components/ChatSidebar';
+import SwitchSheet, { COUNSELOR_IDS } from '../components/SwitchSheet';
 import { PERSONAS, genderOfHub, pick } from '../lib/ai/personas';
 import { CrystalBall, TarotCardView, TarotPick } from '../components/Tarot';
 import type { TarotDraw } from '../lib/tarot';
@@ -93,6 +94,7 @@ export default function ChatPage({
   asyncReply,
   onCompatHandoff,
   onHandoffOut,
+  onSwitchCounselor,
   appendMsgs,
 }: {
   hub: HubCharacter;
@@ -135,10 +137,13 @@ export default function ChatPage({
   onCompatHandoff?: (data: CompatCardData) => void;
   /** 같은 고민 4회 제안에서 '보내기'를 눌렀을 때: 확인한 내용만 연결 캐릭터로 넘긴다 */
   onHandoffOut?: (target: string, text: string) => void;
+  /** 상담사 변경: 고른 상담사의 새 방을 연다. text 가 있으면 확인한 내용을 첫 메시지로 보낸다 (노션 최종기획안 1.2) */
+  onSwitchCounselor?: (characterId: string, text: string | null) => void;
   /** 밖에서 만든 말풍선을 대화에 붙인다 (서화: 궁합 결과). n 이 바뀔 때마다 한 번 */
   appendMsgs?: { items: { role: 'assistant'; content: string; compat?: CompatCardData }[]; n: number };
 }) {
   const [headMenuOpen, setHeadMenuOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const store = useSessionStore();
   const persona = PERSONAS[character.persona ?? (hub === '언니' ? 'hub-f' : 'hub-m')];
   const gender = genderOfHub(hub);
@@ -611,6 +616,7 @@ export default function ChatPage({
   }, [injectDraft?.n]);
 
   const who = nameOf(character, hub);
+  const canSwitch = !!onSwitchCounselor && !practice && (COUNSELOR_IDS as readonly string[]).includes(character.id);
   const firstReplyAt = msgs.findIndex((m) => m.role !== 'user' && !m.fixed);
 
   return (
@@ -625,6 +631,12 @@ export default function ChatPage({
         {!practice && chips.length > 0 && noUserYet && onRepick && (
           <button className="btn-text repick" onClick={onRepick}>
             다시 고르기
+          </button>
+        )}
+        {/* 상담 중에는 현재 방을 유지한 채 다른 상담사와 남은 횟수를 볼 수 있다 (노션 최종기획안 1.2) */}
+        {canSwitch && !noUserYet && (
+          <button className="btn-text repick" onClick={() => setSwitching(true)}>
+            다른 관점도 듣기
           </button>
         )}
         {headMenu && (
@@ -929,11 +941,47 @@ export default function ChatPage({
                 {turnPay.advice && turnPay.free ? '1턴 쓰고 조언 받기' : `${turnPay.price}크레딧으로 이어가기`}
               </button>
             )}
+            {/* 한도 도달: 무료분이 남은 다른 상담사, 내일 이어가기 (노션 일반 연애상담 BM 2.3) */}
+            {canSwitch && !turnPay.advice && (
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  setTurnPay(null);
+                  setSwitching(true);
+                }}
+              >
+                무료분 남은 다른 상담사 보기
+              </button>
+            )}
+            {canSwitch && !turnPay.advice && (
+              <button className="btn-text" onClick={() => setTurnPay(null)}>
+                내일 이어서 하기
+              </button>
+            )}
             <button className="btn-text" onClick={() => setTurnPay(null)}>
               나중에
             </button>
           </div>
         </div>
+      )}
+      {switching && onSwitchCounselor && (
+        <SwitchSheet
+          store={store}
+          current={character}
+          currentLeft={turns?.left ?? null}
+          member={account.member}
+          draft={msgs
+            .filter((m) => m.role === 'user')
+            .slice(-2)
+            .map((m) => m.content)
+            .join('\n')
+            .slice(0, 500)}
+          onClose={() => setSwitching(false)}
+          onPick={(id, text) => {
+            setSwitching(false);
+            onSwitchCounselor(id, text);
+          }}
+        />
       )}
       <div className="chat-input">
         <textarea

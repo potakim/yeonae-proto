@@ -243,6 +243,17 @@ function Shell() {
     setHandoffBack({ character: current, session });
     openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
   };
+  /**
+   * 상담사 변경 (노션 최종기획안 1.2): 지금 방은 그대로 두고 고른 상담사의 새 방을 연다.
+   * '고민을 정리해서 전달'이면 확인한 내용만 첫 메시지로 보낸다. 방을 옮기는 것만으로는 턴을 쓰지 않는다.
+   */
+  const switchCounselor = (id: string, text: string | null) => {
+    const c = byId(id);
+    if (!c) return;
+    const s = store.createSession({ character: c.id, title: '새 상담', origin: text ? 'handoff' : 'new', ...(text && session ? { parentId: session.id } : {}), memo: memoForNew(store.listAnalyses()) });
+    if (text) openSession(c, s, text);
+    else openSession(c, s);
+  };
   /** 프로필 '이어서 대화' — 가장 최근 세션 재개 */
   const resumeWith = (c: Character) => {
     const last = store.listSessions(c.id)[0];
@@ -416,7 +427,7 @@ function Shell() {
           />
         )}
         {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && chatCharacter.id !== 'teacher' && chatCharacter.id !== 'detective' && (
-          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
+          <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} onSwitchCounselor={switchCounselor} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}
         {screen === 'kakao' && <KakaoPage key={kakaoShot ? 'shot' : 'text'} initialMode={kakaoShot ? 'shot' : 'text'} />}

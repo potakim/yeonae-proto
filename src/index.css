@@ -4996,3 +4996,32 @@ button.chart-cell {
   flex-direction: column;
   gap: 6px;
 }
+
+/* 상담사 변경 시트 */
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+}
+.switch-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.switch-who span,
+.switch-who small {
+  color: var(--text-3);
+}
+.switch-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.switch-actions .btn-secondary {
+  flex: 1;
+}
