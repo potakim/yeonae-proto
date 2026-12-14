@@ -197,6 +197,8 @@ export function checkReading(out: ArcaOut, cards: readonly ArcaCard[], reply: st
   }
   if (FORBIDDEN.test(reply)) return '단정 표현';
   if (LEAK.test(reply)) return '지침 문구 노출';
+  // 별자리 정보가 없다는 말은 하지 않는다 (없으면 카드의 상징만으로 읽는다)
+  if (/별자리\s*(정보|자료)?[가는이]?\s*(없|모르)/.test(reply)) return '별자리 없음 언급';
   return null;
 }
 
