@@ -33,6 +33,14 @@ export function verdictOf(answers: Answers): HaeinVerdict {
   return { result, type: result.type, nickname: TYPE_PROFILES[result.type]?.nickname ?? null, line: null, ties: [] };
 }
 export const answerLabel = (v: number): string => LIKERT.find((l) => l.value === v)?.label ?? '';
+/**
+ * 유형이 뚜렷하지 않을 때 비교에 쓰는 '응답한 행동' (노션 유료 상품 BM 4절 「응답한 행동 중심 해석」):
+ * 연애 문항 가운데 분명하게 답한 것(그렇다·매우 그렇다 / 아니다·전혀 아니다)을 문장과 답으로 넘긴다.
+ */
+export function answeredBehaviors(answers: Answers): string {
+  const strong = HAEIN_QUESTIONS.filter((q) => q.context === 'love' && answers[q.id] !== undefined && answers[q.id] !== 3);
+  return strong.slice(0, 8).map((q) => `"${q.text}" → ${answerLabel(answers[q.id])}`).join(' / ');
+}
 /** 선생님에게 전달할 결과 전체의 요약 (사용자가 '결과 전체'를 골랐을 때만 넘긴다) */
 export function verdictSummary(v: HaeinVerdict): string {
   const axes = v.result.axes.map((a) => (a.raw === 0 ? `${a.left}/${a.right} 동점` : `${a.pole} 쪽(${a.pole === a.left ? a.leftPercent : 100 - a.leftPercent}%)`)).join(', ');

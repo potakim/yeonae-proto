@@ -1761,9 +1761,10 @@ describe('/v1 이해인 성향 비교: 로그인 → 6크레딧 확인 → 저�
     expect((await post('/v1/haein/compare', { ...base, confirm: true })).body).toMatchObject({ replayed: true, account: { credits: 94 } });
     expect(calls).toBe(1);
     // 유형이 뚜렷하지 않으면 행동 중심으로
-    await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mode: 'behavior', confirm: true });
+    // 유형이 뚜렷하지 않으면 검사에서 답한 행동을 넘겨 행동 중심으로 본다
+    await post('/v1/haein/compare', { ...base, id: crypto.randomUUID(), mine: '"연락이 없으면 먼저 연락한다" → 그렇다', mode: 'behavior', confirm: true });
     expect(system).toContain('"mode":"behavior"');
-    expect(system).not.toContain('ENFJ');
+    expect(system).toContain('연락이 없으면 먼저 연락한다');
     expect((await s.call('GET', '/v1/haein/compares', t, undefined, h)).body!.items).toHaveLength(2);
   });
 });

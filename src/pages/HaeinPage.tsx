@@ -9,7 +9,7 @@ import { getAccount, requestLogin, setAccount, useAccount } from '../lib/auth-cl
 import { useNickname } from '../lib/nickname';
 import { COMPARE_ITEMS, COMPARE_LINES, COMPARE_PRICE } from '../lib/personality/compare';
 import CompareSheet from '../components/CompareSheet';
-import { HAEIN_QUESTIONS, HAEIN_TEST_NOTE, answerLabel, asksTest, verdictOf, verdictSummary } from '../lib/personality/haein';
+import { HAEIN_QUESTIONS, HAEIN_TEST_NOTE, answerLabel, answeredBehaviors, asksTest, verdictOf, verdictSummary } from '../lib/personality/haein';
 import { AXIS_LABEL, LIKERT, POLE_LABEL } from '../lib/personality/questions';
 import { TYPE_PROFILES } from '../lib/personality/types';
 import { useSessionStore } from '../lib/sessions/context';
@@ -406,7 +406,7 @@ export default function HaeinPage({ character, session, onCounsel }: { character
       {compareFor !== null && msgs[compareFor]?.haein?.answers && (
         <CompareSheet
           store={store}
-          mine={verdictSummary(verdictOf(msgs[compareFor].haein!.answers!))}
+          mine={verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4 ? answeredBehaviors(msgs[compareFor].haein!.answers!) || '분명하게 답한 문항이 없음' : verdictSummary(verdictOf(msgs[compareFor].haein!.answers!))}
           undecided={verdictOf(msgs[compareFor].haein!.answers!).ties.length === 4}
           onClose={() => setCompareFor(null)}
           onRetest={() => {
@@ -416,6 +416,8 @@ export default function HaeinPage({ character, session, onCounsel }: { character
           onDone={(r) => {
             setCompareFor(null);
             push({ role: 'assistant', content: '두 분의 차이를 세 가지로 살펴봤어요.', fixed: true, haein: { kind: 'compare', compare: r } });
+            // 크레딧을 썼다: 입력창 위의 잔액을 다시 읽는다
+            void feature?.<{ left: number; credits: number }>('GET', '/v1/haein/turns')?.then(setTurns).catch(() => {});
           }}
         />
       )}
