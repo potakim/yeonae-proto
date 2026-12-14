@@ -4776,3 +4776,131 @@ button.chart-cell {
   font-size: 12px;
   padding: 0 4px;
 }
+
+/* ── 이해인 선생님의 방: 검사 · 결과 · 두 문장 · 편지 ── */
+.haein-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--soft-pink);
+  color: var(--brand-pink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.haein-quiz {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.haein-quiz-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.haein-result,
+.haein-lines {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.haein-lines {
+  margin-top: 6px;
+}
+.haein-result p,
+.haein-lines p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.haein-result em,
+.haein-lines em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.haein-type {
+  font-size: 16px !important;
+}
+.haein-type strong {
+  font-size: 22px;
+  margin-right: 6px;
+}
+.haein-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.haein-result-actions .btn-primary,
+.haein-result-actions .btn-secondary {
+  padding: 12px;
+  font-size: 15px;
+}
+.haein-lines .btn-text,
+.haein-lines .haein-tag {
+  align-self: flex-start;
+  margin-left: 0;
+}
+.haein-selected {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.haein-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.haein-picks button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  text-align: left;
+  font-size: 14px;
+}
+.haein-picks small {
+  flex: none;
+  color: var(--brand-violet);
+}
+.haein-envelope {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 220px;
+  padding: 18px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, #fffaf0, #fdefd8);
+  color: #5a4630;
+  font-size: 15px;
+  font-weight: 600;
+}
+.haein-envelope small {
+  align-self: flex-end;
+  font-weight: 400;
+}
+.haein-letter p {
+  margin: 0 0 12px;
+  line-height: 1.7;
+  font-size: 15px;
+}
+.haein-letter-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.haein-letter-foot .on {
+  font-weight: 700;
+  color: var(--brand-pink);
+}

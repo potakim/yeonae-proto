@@ -46,6 +46,26 @@ export interface StoredMsg {
   tarot?: { index: number; name: string; reversed: boolean };
   /** 아르카: 이 말풍선의 역할과 회차 (pages/ArcaPage) */
   arca?: ArcaMeta;
+  /** 이해인: 이 말풍선의 역할 (pages/HaeinPage) */
+  haein?: HaeinMeta;
+}
+export interface HaeinMeta {
+  /** greet 첫인사 · test 검사 요청 · result 검사 결과 · ask 내가 보낸 고민 · reply 선생님 답 · pick 설문에서 고른 보기 · skip 설문 건너뛰기 · invite 편지 초대 · note 화면 안내 */
+  kind: 'greet' | 'test' | 'result' | 'ask' | 'reply' | 'pick' | 'skip' | 'invite' | 'note';
+  /** result: 16문항 응답 (문항 ID → 1~5) */
+  answers?: Record<string, number>;
+  saved?: boolean;
+  /** ask: 함께 전달한 검사 문항·답 또는 결과 */
+  selected?: string;
+  /** reply: 내 마음 한 문장 · 건넬 말 한 문장, 한 장 설문의 보기, 설문 응답을 반영한 답인지 */
+  myLine?: string;
+  sayLine?: string;
+  survey?: string[];
+  surveyDone?: boolean;
+  latest?: boolean;
+  /** invite: 편지 본문과 평가 */
+  letter?: string;
+  rating?: 'up' | 'down';
 }
 export interface ArcaCardView {
   id: number;

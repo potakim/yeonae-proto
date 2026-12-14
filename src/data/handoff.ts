@@ -68,7 +68,7 @@ export const HANDOFFS: readonly Handoff[] = [
     stay: '기훈이랑 계속 이야기하기',
     send: '해인 선생님에게 보내기',
     cancel: '취소하고 기훈과 계속하기',
-    ready: false,
+    ready: true,
   },
   {
     from: 'soeun',

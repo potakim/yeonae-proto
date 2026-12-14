@@ -259,12 +259,17 @@ export const CHARACTERS: Character[] = [
     does: ['자체 제작 문항으로 연애 성향을 알아봐요', '결과를 연애 상황에 맞춰 해석해 줘요'],
     when: ['나는 왜 매번 이럴까 싶을 때', '내 연애 패턴을 알고 싶을 때'],
     chips: ['연애 성향', '애착 유형', '강점', '조심할 점'],
-    pricing: '문항·채점 무료 · 해석 15크레딧',
+    asks: [
+      { icon: 'message', label: '연락이 달라졌어요' },
+      { icon: 'handshake', label: '데이트 준비가 늘 제 몫이에요' },
+      { icon: 'brain', label: '성향 검사부터 해볼래요' },
+    ],
+    pricing: '기본 검사 무료 · 선생님 상담 첫 3턴 무료, 이후 1턴 1크레딧',
     image: 'teacher', // 노션 선생님 페이지 사진 (2026-11-26)
     emoji: '📝',
     bg: 'var(--avatar-yellow)',
-    screen: 'personality',
-    placeholder: true,
+    // 전용 방(pages/HaeinPage)에서 연다: 첫인사 → 검사 또는 상담 (노션 이해인 1절)
+    screen: 'chat',
   },
   {
     id: 'saju-master',

@@ -32,7 +32,10 @@ import { EMPTY_WORRY, handoffOf, nextWorry, type WorryKind, type WorryState } fr
 import { isV2Id } from '../persona-v2/types.js';
 import { mountTarot } from './tarot.js';
 import { createTurns } from './turns.js';
-import { SEOHWA_TURNS, TURNS, TURNS_LOGIN_LINE } from '../../src/data/pricing.js';
+import { HAEIN_LOGIN_LINE, HAEIN_TURNS, SEOHWA_TURNS, TURNS, TURNS_LOGIN_LINE } from '../../src/data/pricing.js';
+import { HAEIN_PROMPT_VERSION, HAEIN_SYSTEM, haeinRequest, haeinSchema, type HaeinMode, type HaeinOut } from '../haein/prompt.js';
+import { callJson, modelFor, resolveCaller } from '../llm.js';
+import { withSafetyNote, type Category as SafetyCategory } from '../../src/lib/ai/chat.js';
 import { strongCrisis } from '../../src/lib/ai/chat.js';
 
 /**
@@ -641,6 +644,73 @@ export function createV1(options: V1Options) {
     if (charged === null) return paymentRequired(c, COMPAT_PRICE, (await accountOf(actorId)).credits);
     return c.json({ reply: out.reply, compat: out.compat, safety: null, charged, account: await accountOf(actorId) });
   });
+
+  /* ───────────── 이해인 선생님 (노션 이해인 3·4·5절) ─────────────
+   * 기본 검사·채점·결과 열람은 화면에서 무료로 한다. 여기는 자유 상담과 상담 편지다.
+   * 자유 상담은 보낼 때 로그인을 확인하고, 계정 최초 3턴 뒤에는 확인한 1크레딧을 쓴다 (일반 상담 턴과 따로).
+   * 한 장 설문의 응답·건너뛰기, 편지, 안전 대화는 세지 않는다. 대화는 화면이 가진 이력을 받아 쓴다.
+   */
+  const haeinLeft = async (actorId: string) => {
+    const [row] = await db.select({ used: actorSettings.haeinTurns, credits: actorSettings.credits }).from(actorSettings).where(eq(actorSettings.actorId, actorId));
+    return { left: Math.max(0, HAEIN_TURNS - (row?.used ?? 0)), credits: row?.credits ?? 0 };
+  };
+  v1.post('/haein/chat', async (c) => {
+    const actorId = c.get('actorId');
+    const body = await readBody(c, 40_000);
+    if (body instanceof Response) return body;
+    const account = await accountOf(actorId);
+    if (!account.member) return loginRequired(c, HAEIN_LOGIN_LINE);
+    const mode: HaeinMode = body.mode === 'survey_answer' || body.mode === 'survey_skip' || body.mode === 'letter' ? body.mode : 'chat';
+    const history = (Array.isArray(body.messages) ? body.messages : [])
+      .slice(-16)
+      .flatMap((m: unknown) => {
+        const o = m as { role?: unknown; content?: unknown };
+        return (o?.role === 'user' || o?.role === 'assistant') && typeof o.content === 'string' && o.content.trim() ? [{ role: o.role, content: o.content.slice(0, MAX_CHARS) } as { role: 'user' | 'assistant'; content: string }] : [];
+      });
+    while (history.length && history[0].role !== 'user') history.shift();
+    const turnsList: typeof history = [];
+    for (const m of history) if (!turnsList.length || turnsList[turnsList.length - 1].role !== m.role) turnsList.push(m);
+    // 편지는 마지막이 선생님의 답이어도 된다. 그 밖에는 사용자의 말로 끝나야 한다
+    const lastUser = [...turnsList].reverse().find((m) => m.role === 'user')?.content ?? '';
+    if (!lastUser || (mode !== 'letter' && turnsList[turnsList.length - 1].role !== 'user')) return fail(c, 400, '보낼 말을 적어 주세요.');
+    const crisis = strongCrisis(lastUser);
+    const billable = mode === 'chat';
+    const before = await haeinLeft(actorId);
+    const confirm = body.confirm === true;
+    if (billable && !crisis && before.left <= 0 && (!confirm || before.credits < TURNS.price)) return turnBlocked(c, { reason: 'pay', price: TURNS.price, credits: before.credits });
+    if (rateLimited(c.req.raw, 'haein-chat', 20)) return fail(c, 429, '대화가 너무 빨라요. 잠깐 쉬었다 해요.');
+    const call = resolveCaller(env, options.deps?.callModel);
+    if (call instanceof Response) return new Response(call.body, { status: call.status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+    const request = haeinRequest({ mode, userName: str(body.userName, 12), userType: str(body.userType, 8), selected: str(body.selected, 600), surveyShown: body.surveyShown === true });
+    const tail = mode === 'letter' ? '(앱) 지금까지의 대화로 상담 편지를 써 주세요.' : turnsList[turnsList.length - 1].content;
+    const prior = mode === 'letter' ? (turnsList[turnsList.length - 1].role === 'user' ? [...turnsList, { role: 'assistant' as const, content: '네.' }] : turnsList) : turnsList.slice(0, -1);
+    const out = await callJson<HaeinOut>(call, { model: env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light'), system: HAEIN_SYSTEM, history: prior, user: `${request}\n\n${tail}`, schema: haeinSchema, maxTokens: mode === 'letter' ? 1500 : 900 }, `haein-${mode}`);
+    if (out instanceof Response) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[#*`]/g, '').trim().slice(0, max) : '');
+    const safe = out.data.category !== 'safety';
+    const reply = mode === 'letter' ? clean(out.data.reply, 900) : clean(out.data.reply, 460).split(/\n+/).map((t) => t.trim()).filter(Boolean).join('\n');
+    if (!reply) return c.json({ error: '답을 받지 못했어요. 다시 보내 주세요.', code: 'chat_failed' }, 502);
+    if (!safe) {
+      const t = out.data.safety_type;
+      const cat: SafetyCategory | null = t === 'self_harm' ? 'crisis' : t === 'harm_others' ? 'harm_others' : t === 'violence' ? 'violence_victim' : null;
+      return c.json({ category: 'safety', reply: withSafetyNote(reply, cat ? safetyNote(cat, 'polite', lastUser) : ''), myLine: '', sayLine: '', survey: [], ending: false, charged: null, turns: before, promptVersion: HAEIN_PROMPT_VERSION });
+    }
+    let charged: number | null = null;
+    if (billable) {
+      charged = await db.transaction(async (tx) => {
+        await tx.insert(actorSettings).values({ actorId }).onConflictDoNothing();
+        const free = await tx.update(actorSettings).set({ haeinTurns: sql`${actorSettings.haeinTurns} + 1` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.haeinTurns} < ${HAEIN_TURNS}`)).returning({ id: actorSettings.actorId });
+        if (free.length) return 0;
+        if (!confirm) return null;
+        const paid = await tx.update(actorSettings).set({ credits: sql`${actorSettings.credits} - ${TURNS.price}` }).where(and(eq(actorSettings.actorId, actorId), sql`${actorSettings.credits} >= ${TURNS.price}`)).returning({ id: actorSettings.actorId });
+        return paid.length ? TURNS.price : null;
+      });
+    }
+    const survey = mode === 'chat' && body.surveyShown !== true && Array.isArray(out.data.survey) ? out.data.survey.map((x) => clean(x, 24)).filter(Boolean).slice(0, 3) : [];
+    return c.json({ category: 'normal', reply, myLine: mode === 'letter' ? '' : clean(out.data.my_line, 120), sayLine: mode === 'letter' ? '' : clean(out.data.say_line, 120), survey, ending: mode === 'chat' && out.data.ending === true, charged, turns: await haeinLeft(actorId), promptVersion: HAEIN_PROMPT_VERSION });
+  });
+  v1.get('/haein/turns', async (c) => c.json(await haeinLeft(c.get('actorId'))));
 
   // ── 아르카 타로 (회차·추첨·해석·차감)
   mountTarot({ v1, db, keyring, env, now, deps: options.deps, isUuid, readBody, accountOf, loginRequired, paymentRequired });

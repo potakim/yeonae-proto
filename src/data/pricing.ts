@@ -38,3 +38,9 @@ export const TURNS = { anon: 5, dedicated: 4, shared: 3, daily: 3, price: 1 } as
 export const SEOHWA_TURNS = 5;
 /** 노션 최종기획안 1.3 「비로그인 5번째 답변 후」 */
 export const TURNS_LOGIN_LINE = '로그인하면 더 많은 채팅을 나눌 수 있어요';
+
+/** 이해인 선생님 자유 상담: 계정 최초 3턴, 이후 1턴 1크레딧 (일반 상담과 따로). 성향 비교(6크레딧)와 멤버십 턴은 연동 뒤 */
+export const HAEIN_TURNS = 3;
+/** 자유 상담을 보낼 때의 로그인 안내 (노션에 문구가 없어 임시) */
+export const HAEIN_LOGIN_LINE = '선생님께 질문을 보내려면 토스 로그인이 필요해요';
+export const HAEIN_SAVE_LOGIN_LINE = '결과를 저장하려면 토스 로그인이 필요해요';

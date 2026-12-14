@@ -180,7 +180,8 @@ describe('페르소나 · 캐릭터 데이터', () => {
   });
 
   it('채팅 캐릭터는 모두 존재하는 페르소나를 가리킨다', () => {
-    for (const c of CHARACTERS.filter((c) => c.screen === 'chat')) expect(c.persona && isPersonaId(c.persona)).toBe(true);
+    // 이해인 선생님은 전용 방(HaeinPage)과 전용 프롬프트를 쓴다
+    for (const c of CHARACTERS.filter((c) => c.screen === 'chat' && c.id !== 'teacher')) expect(c.persona && isPersonaId(c.persona)).toBe(true);
   });
 
   it('홈에는 최종기획안의 8명만 보이고, 성별에 따라 순서가 바뀌지 않는다 (2026-12-13)', () => {

@@ -6,6 +6,7 @@ import CounselorProfile from './pages/CounselorProfile';
 import PersonalityPage from './pages/PersonalityPage';
 import ChatPage from './pages/ChatPage';
 import ArcaPage from './pages/ArcaPage';
+import HaeinPage from './pages/HaeinPage';
 import CompatPage from './pages/CompatPage';
 import KakaoPage from './pages/KakaoPage';
 import DetectivePage from './pages/DetectivePage';
@@ -222,6 +223,15 @@ function Shell() {
       if (arca) openSession(arca, store.createSession({ character: arca.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
       return;
     }
+    if (target === 'mbti') {
+      // 최기훈 → 이해인 선생님: 넘어온 고민은 선생님 방의 입력창에 초안으로만 둔다 (보내는 것은 사용자가 한다. 노션 이해인 4.2)
+      const teacher = byId('teacher');
+      if (!teacher) return;
+      const s = store.createSession({ character: teacher.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) });
+      store.setDraft(s.id, text);
+      openSession(teacher, s);
+      return;
+    }
     if (target !== 'seohwa') return; // 다른 짝은 해당 기능을 만들 때 연다
     setHandoffBack({ character: current, session });
     openSession(seohwa, store.createSession({ character: seohwa.id, title: '새 상담', origin: 'handoff', parentId: session.id, memo: memoForNew(store.listAnalyses()) }), text);
@@ -283,7 +293,7 @@ function Shell() {
   })();
 
   // 채팅 엔진은 공용, 페르소나(프롬프트)는 캐릭터별 — 허브 카드 '소개받기'로 들어오면 current 가 없으므로 성별 허브
-  const chatCharacter = current?.persona ? current : hubOf(hub);
+  const chatCharacter = current?.persona || current?.id === 'teacher' ? current! : hubOf(hub);
   // chat 화면은 항상 openSession 을 거쳐 들어온다 (렌더 중 세션 생성 금지)
   const chatSession = screen === 'chat' ? session : null;
   const title = current ? nameOf(current, hub) : screen === 'saju' ? nameOf(seohwa, hub) : '모두의 연애';
@@ -366,7 +376,22 @@ function Shell() {
             }}
           />
         )}
-        {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && (
+        {/* 이해인 선생님도 전용 방에서 연다 (첫인사 → 검사 또는 상담) */}
+        {screen === 'chat' && chatSession && chatCharacter.id === 'teacher' && (
+          <HaeinPage
+            key={chatSession.id}
+            character={chatCharacter}
+            session={chatSession}
+            onCounsel={(id, text) => {
+              const c = byId(id);
+              if (!c) return;
+              const s = store.createSession({ character: c.id, title: '새 상담', origin: 'handoff', memo: memoForNew(store.listAnalyses()) });
+              store.setDraft(s.id, text);
+              openSession(c, s);
+            }}
+          />
+        )}
+        {screen === 'chat' && chatSession && chatCharacter.id !== 'tarot' && chatCharacter.id !== 'teacher' && (
           <ChatPage key={chatSession.id} hub={hub} age={age} character={chatCharacter} session={chatSession} onSwitchSession={(s) => openSession(chatCharacter, s)} onRepick={repick} autoSend={starter} onHandoffOut={handoffOut} go={go} profile={{ type: myType, dayPillar }} />
         )}
         {screen === 'compat' && <CompatPage mySaju={mySaju} myType={myType} />}

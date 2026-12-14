@@ -115,7 +115,7 @@ async function setup(callModel?: CallModel, extraEnv: Record<string, string> = {
 describe('마이그레이션', () => {
   it('표 17개를 만들고, 다시 돌리면 아무것도 하지 않는다', async () => {
     const s = await setup();
-    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql']);
+    expect(s.applied).toEqual(['0001_init.sql', '0002_obang.sql', '0003_actor_settings.sql', '0004_seohwa_readings.sql', '0005_seohwa_reading_condition.sql', '0006_memories.sql', '0007_room_worry.sql', '0008_practice.sql', '0009_dev_login.sql', '0010_seohwa_paid.sql', '0011_practice_member.sql', '0012_tarot_rounds.sql', '0013_tarot_turns.sql', '0014_turns.sql', '0015_haein.sql']);
     const tables = (await s.raw.rows("select table_name from information_schema.tables where table_schema = 'public' order by 1")).map((r) => r.table_name);
     expect(tables).toEqual(['actor_settings', 'actors', 'births', 'character_prefs', 'counselor_turns', 'memories', 'messages', 'obang_draws', 'partners', 'requests', 'rooms', 'saved_results', 'schema_migrations', 'seohwa_readings', 'talismans', 'tarot_rounds', 'tarot_turns', 'users']);
     expect(await migrate(s.raw)).toEqual([]);
@@ -1483,5 +1483,64 @@ describe('/v1 서화 자유 상담 턴 (노션 서화 4절): 일반 상담과 �
     // 일반 상담의 전용·공용 턴은 그대로다
     expect((await s.call('GET', '/v1/turns?character=hub-f', t, undefined, h)).body).toMatchObject({ dedicated: 4, shared: 3 });
     expect((await s.call('POST', '/v1/seohwa/chat', t, { character: 'hub-f', messages: [] }, h)).status).toBe(400);
+  });
+});
+
+describe('/v1 이해인 선생님 자유 상담 (노션 이해인 3·4절)', () => {
+  const h = { 'x-access-code': 'code' };
+  it('보낼 때 로그인, 계정 최초 3턴 뒤에는 확인한 1크레딧. 설문 응답·건너뛰기·편지·안전 대화는 세지 않는다', async () => {
+    let out: Record<string, unknown> = {};
+    let last = { system: '', user: '' };
+    let calls = 0;
+    const base = { category: 'normal', safety_type: 'none', reply: '장소를 미리 정해 두면 마음이 좀 놓이세요?', my_line: '', say_line: '', survey: [], ending: false };
+    const s = await setup(
+      async (args) => {
+        calls += 1;
+        last = { system: String(args.system), user: String(args.user) };
+        return { text: JSON.stringify({ ...base, ...out }), stop: 'end_turn', usage: { input: 1, output: 1 } };
+      },
+      { DEV_LOGIN: '1', INTERPRET_ACCESS_CODE: 'code' },
+    );
+    const t = (await s.call('POST', '/v1/actors', null, undefined, h)).body!.token as string;
+    const say = (content: string, extra: Record<string, unknown> = {}, prior: { role: string; content: string }[] = []) => s.call('POST', '/v1/haein/chat', t, { messages: [...prior, { role: 'user', content }], ...extra }, h);
+    expect((await say('이번에도 제가 식당 세 군데를 찾아봤어요')).body).toMatchObject({ code: 'login_required', error: '선생님께 질문을 보내려면 토스 로그인이 필요해요' });
+    expect(calls).toBe(0);
+    await s.call('POST', '/v1/dev/login', t, undefined, h);
+    expect((await s.call('GET', '/v1/haein/turns', t, undefined, h)).body).toEqual({ left: 3, credits: 100 });
+    const first = await say('이번에도 제가 식당 세 군데를 찾아봤어요', { userName: '지민', selected: '‘데이트 약속이 갑자기 바뀌면 꽤 신경이 쓰인다’에 ‘그렇다’를 골랐어요.' });
+    expect(first.body).toMatchObject({ category: 'normal', reply: '장소를 미리 정해 두면 마음이 좀 놓이세요?', charged: 0, turns: { left: 2 } });
+    // 시스템 메시지는 노션 JSON 원문으로 시작하고, 요청값에는 이름과 사용자가 고른 문항만 들어간다
+    expect(last.system.startsWith('{"name":"이해인"')).toBe(true);
+    expect(last.user).toContain('"user_name":"지민"');
+    expect(last.user).toContain('그렇다');
+    // 한 장 설문: 보기는 세 개까지, 이미 보였으면 다시 주지 않는다. 응답과 건너뛰기는 세지 않는다
+    out = { survey: ['장소 미리 정하기', '상대가 먼저 제안하기', '일정 변경 알려 주기', '넷째'] };
+    expect((await say('잘 모르겠어요')).body).toMatchObject({ survey: ['장소 미리 정하기', '상대가 먼저 제안하기', '일정 변경 알려 주기'], turns: { left: 1 } });
+    expect((await say('잘 모르겠어요', { surveyShown: true })).body).toMatchObject({ survey: [], turns: { left: 0 } });
+    out = { my_line: '나도 가끔은 네가 먼저 데이트를 제안해 주면 좋겠어.', say_line: '다음 데이트는 네가 하고 싶은 걸 먼저 말해 줄래?' };
+    expect((await say('상대가 먼저 제안하기', { mode: 'survey_answer', surveyShown: true })).body).toMatchObject({ myLine: '나도 가끔은 네가 먼저 데이트를 제안해 주면 좋겠어.', charged: null, turns: { left: 0 } });
+    expect(last.user).toContain('"mode":"survey_answer"');
+    expect((await say('건너뛰기', { mode: 'survey_skip', surveyShown: true })).body!.charged).toBeNull();
+    // 무료 3턴을 다 썼다: 확인 전에는 모델을 부르지 않는다
+    out = {};
+    const n = calls;
+    const ask = await say('하나 더 물어볼게요');
+    expect(ask.status).toBe(402);
+    expect(ask.body).toMatchObject({ code: 'turns_pay', price: 1, credits: 100 });
+    expect(calls).toBe(n);
+    out = { ending: true };
+    expect((await say('오늘은 여기까지 할게요', { confirm: true })).body).toMatchObject({ ending: true, charged: 1, turns: { credits: 99 } });
+    // 편지: 세지 않고, 마지막이 선생님의 답이어도 쓴다
+    out = { reply: '지민님께\n\n오늘 식당 이야기를 들려주셨어요.\n\n해인 선생님 드림', ending: true, survey: ['x'] };
+    const letter = await s.call('POST', '/v1/haein/chat', t, { mode: 'letter', messages: [{ role: 'user', content: '식당 세 군데를 찾아봤어요' }, { role: 'assistant', content: '마음이 놓이세요?' }], userName: '지민' }, h);
+    expect(letter.body).toMatchObject({ charged: null, ending: false, survey: [], turns: { credits: 99 } });
+    expect(letter.body!.reply).toContain('해인 선생님 드림');
+    // 안전 대화는 무료분이 없어도 받고 세지 않는다
+    out = { category: 'safety', safety_type: 'self_harm', reply: '더 버티기 어렵다고 하셨는데, 지금 스스로를 해칠 생각이 드시나요?' };
+    const safe = await say('죽고 싶어요');
+    expect(safe.body).toMatchObject({ category: 'safety', charged: null, survey: [] });
+    expect((await s.call('GET', '/v1/haein/turns', t, undefined, h)).body).toEqual({ left: 0, credits: 99 });
+    // 일반 상담 턴과 섞이지 않는다
+    expect((await s.call('GET', '/v1/turns?character=hub-f', t, undefined, h)).body).toMatchObject({ dedicated: 4, shared: 3 });
   });
 });

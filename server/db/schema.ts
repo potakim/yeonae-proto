@@ -198,6 +198,8 @@ export const actorSettings = pgTable('actor_settings', {
   dailyUsed: integer('daily_used').notNull().default(0),
   dailyDate: date('daily_date', { mode: 'string' }),
   seohwaTurns: integer('seohwa_turns').notNull().default(0),
+  /** 이해인 자유 상담 최초 3턴 중 쓴 수 */
+  haeinTurns: integer('haein_turns').notNull().default(0),
 });
 
 /** 상담사별 전용 4턴 중 쓴 수 */
