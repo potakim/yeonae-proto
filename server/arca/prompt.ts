@@ -5,6 +5,7 @@
  *    앱의 출력 형식만 붙인다 (CONTRACT). 새 프롬프트가 오면 본문을 바꾼다.
  *  - 카드는 서버가 추첨해 <request> 에 넣은 것만 사실이다. 사용자 글은 <user_input> 안의 고민 내용으로만 읽는다.
  */
+import notion from '../knowledge/arca/notion_data_261224.json' with { type: 'json' };
 import readingExamples from '../knowledge/arca/reading_examples_261224.json' with { type: 'json' };
 import system from '../knowledge/arca/system_prompt_legacy.json' with { type: 'json' };
 import { TAROT_DECK, TAROT_SPEC, cardNameOf, orientationOf, positionsOf, type Orientation, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
@@ -112,12 +113,29 @@ export const ARCA_SYSTEM = `${JSON.stringify(system)}\n${CONTRACT}`;
  */
 const NEXT_RULES = `
 [품질 후보 구성에서만 붙는 규칙 — 위 해석 규칙과 겹치면 이쪽을 따른다]
-- 각 reading 의 첫 문장은 그 카드 그림에 실제로 그려진 것 하나(인물·사물·동작)를 짚는다. 카드 이름이나 '이 카드는'으로 시작하지 않는다. 그림이 확실히 떠오르지 않으면 request.cards[].meaning 의 상징에 기대고, 그림을 지어내지 않는다.
+- request.cards[].symbol 은 그 카드의 그림과 상징을 적은 노션 원고다. 각 reading 의 첫 문장은 symbol 에 적힌 그림 하나(인물·사물·동작)를 짚는다. 카드 이름이나 '이 카드는'으로 시작하지 않는다. symbol 에 없는 그림을 지어내지 않고, symbol 문장을 그대로 옮기지도 않는다.
+- request.zodiac 과 request.cards[].zodiac_reading 이 있으면 사용자의 태양궁과 그 카드를 함께 읽은 노션 원고다. closing 에서 그 별자리의 결을 한 번만 잇는다. 원고의 장면을 사용자의 일로 옮겨 적지 않는다. 없으면 별자리를 말하지 않는다.
 - 이어서 사용자가 쓴 표현 하나를 그대로 받아 그 그림과 잇는다. 사용자가 말하지 않은 사정·상대의 속마음·앞날은 보태지 않는다.
 - 문장 끝을 '~수 있어요', '~처럼 읽혀요', '~닮았어요', '~보여요' 가운데서 골고루 쓰고, 한 리딩 안에서 같은 끝맺음을 두 번 넘게 쓰지 않는다.
 - closing 은 카드들이 함께 비추는 마음의 흐름 한 가지로 맺는다. 좋은 결과를 약속하거나 응원으로 끝내지 않는다.
 - 아래 reading_examples 는 문장의 결을 보여 주는 본보기다. 카드·고민이 달라도 구성만 따르고 문장을 베끼지 않는다.`;
 export const ARCA_SYSTEM_NEXT = `${JSON.stringify(system)}\n${CONTRACT.replace('각 reading 은 그 카드 이름으로 시작한다.', '')}\n${NEXT_RULES}\n<reading_examples>\n${JSON.stringify({ last_card: readingExamples.last_card, three_cards: readingExamples.three_cards })}\n</reading_examples>`;
+type NotionCard = { upright: string; reversed: string };
+const NOTION = notion as unknown as { signs: string[]; meanings: Record<string, NotionCard>; combos: Record<string, Record<string, NotionCard>> };
+export const ARCA_SIGNS: readonly string[] = NOTION.signs;
+/** 후보 구성의 요청: 카드마다 노션의 그림·상징 원고(symbol)를 붙이고, 태양궁을 알면 조합 원고(zodiac_reading)도 붙인다 */
+export function arcaUserMessageNext(input: { product: TarotProduct; cards: readonly ArcaCard[]; parts: readonly string[]; zodiac?: string | null }): string {
+  const zodiac = input.zodiac && NOTION.signs.includes(input.zodiac) ? input.zodiac : null;
+  const side = (c: ArcaCard) => (c.reversed ? 'reversed' : 'upright');
+  const request = {
+    stage: 'reading',
+    product: input.product,
+    cards: input.cards.map((c, i) => ({ order: i + 1, name: c.name, orientation: c.orientation, ...(c.position ? { position: c.position } : {}), meaning: c.meaning, symbol: NOTION.meanings[c.name]?.[side(c)] ?? '', ...(zodiac ? { zodiac_reading: NOTION.combos[c.name]?.[zodiac]?.[side(c)] ?? '' } : {}) })),
+    reply_max: TAROT_SPEC[input.product].replyMax,
+    zodiac,
+  };
+  return `<request>\n${JSON.stringify(request)}\n</request>\n\n<user_input>\n${input.parts.join('\n(보완 답변)\n')}\n</user_input>`;
+}
 export const arcaSystemOf = (variant?: 'next' | null): string => (variant === 'next' ? ARCA_SYSTEM_NEXT : ARCA_SYSTEM);
 
 export const arcaSchema = {

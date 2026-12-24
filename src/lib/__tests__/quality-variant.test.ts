@@ -66,3 +66,31 @@ describe('품질 후보 구성 (variant: next) — 시험 서버의 비교 도�
     expect(ARCA_SYSTEM_NEXT).toContain('저울의 두 접시');
   });
 });
+
+describe('아르카 노션 자료 (조합 원고 1,872개 · 기본 의미 156개)', () => {
+  it('78장 모두에 12별자리의 정·역방향 원고와 기본 의미가 있다', async () => {
+    const { TAROT_DECK } = await import('../../data/tarot/cards');
+    const d = (await import('../../../server/knowledge/arca/notion_data_261224.json')).default as unknown as { signs: string[]; meanings: Record<string, { upright: string; reversed: string }>; combos: Record<string, Record<string, { upright: string; reversed: string }>> };
+    expect(d.signs).toHaveLength(12);
+    let n = 0;
+    for (const name of TAROT_DECK) {
+      expect(d.meanings[name]?.upright && d.meanings[name]?.reversed, name).toBeTruthy();
+      for (const sign of d.signs) {
+        expect(d.combos[name]?.[sign]?.upright && d.combos[name]?.[sign]?.reversed, `${name} ${sign}`).toBeTruthy();
+        n += 2;
+      }
+    }
+    expect(n).toBe(1872);
+  });
+  it('후보 구성의 요청: 카드마다 그림·상징 원고를 붙이고, 태양궁을 알 때만 조합 원고를 붙인다', async () => {
+    const { arcaUserMessageNext, cardsOf } = await import('../../../server/arca/prompt');
+    const cards = cardsOf([{ id: 37, reversed: false }], 'question');
+    const plain = arcaUserMessageNext({ product: 'question', cards, parts: ['관심이 있는 걸까요?'] });
+    expect(plain).toContain('"symbol":"마주 선 두 사람이');
+    expect(plain).not.toContain('zodiac_reading');
+    const withSign = arcaUserMessageNext({ product: 'question', cards, parts: ['관심이 있는 걸까요?'], zodiac: '게자리' });
+    expect(withSign).toContain('"zodiac":"게자리"');
+    expect(withSign).toContain('zodiac_reading');
+    expect(arcaUserMessageNext({ product: 'question', cards, parts: ['x'], zodiac: '없는자리' })).toContain('"zodiac":null');
+  });
+});

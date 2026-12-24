@@ -52,7 +52,7 @@ export async function run(opts = {}) {
     for (const c of cases.seohwa.filter((x) => want(x.id))) out.push({ kind: 'seohwa', id: c.id, title: c.title, variant, user: c.messages, replies: await talk({ character: 'seohwa', birth: cases.births[c.birth] }, c.messages, variant) });
     for (const c of cases.chat.filter((x) => want(x.id))) out.push({ kind: 'chat', id: c.id, title: c.title, variant, user: c.messages, replies: await talk({ character: c.character }, c.messages, variant) });
     for (const c of cases.arca.filter((x) => want(x.id))) {
-      const j = await post('/v1/dev/arca-reading', { product: c.product, cards: c.cards, parts: c.parts, ...(variant === 'next' ? { variant } : {}) });
+      const j = await post('/v1/dev/arca-reading', { product: c.product, cards: c.cards, parts: c.parts, ...(c.zodiac ? { zodiac: c.zodiac } : {}), ...(variant === 'next' ? { variant } : {}) });
       out.push({ kind: 'arca', id: c.id, title: c.title, variant, user: c.parts, cards: j.cards ?? [], replies: j.error ? [`(오류) ${j.error}`] : (j.bubbles ?? []), check: j.check ?? null });
     }
   }

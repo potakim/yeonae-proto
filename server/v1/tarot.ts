@@ -13,7 +13,7 @@ import { ARCA_DAILY_TOPIC, compactParts } from '../../src/data/tarot/lines.js';
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
-import { ARCA_ACTIONS, ARCA_BIRTHDAY_DEEP_LINE, ARCA_BIRTHDAY_LINE, ARCA_INTENTS, arcaFollowMessage, arcaFollowSchema, zodiacOf, type ArcaAction, type ArcaFollowOut, type ArcaIntent, arcaSystemOf } from '../arca/prompt.js';
+import { ARCA_ACTIONS, ARCA_BIRTHDAY_DEEP_LINE, ARCA_BIRTHDAY_LINE, ARCA_INTENTS, arcaFollowMessage, arcaFollowSchema, zodiacOf, type ArcaAction, type ArcaFollowOut, type ArcaIntent, arcaSystemOf, arcaUserMessageNext } from '../arca/prompt.js';
 import { ARCA_PROMPT_VERSION, ARCA_SAFETY_LINE, ARCA_STATUSES, ARCA_SYSTEM, arcaSchema, arcaUserMessage, bubblesOf, cardsOf, checkReading, readingBubbles, revealLines, type ArcaOut, type ArcaStatus } from '../arca/prompt.js';
 import { openJson, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
@@ -138,7 +138,7 @@ export function mountTarot(x: TarotMount): void {
     const variant = body.variant === 'next' ? ('next' as const) : null;
     const cards = cardsOf(refs, product);
     const max = TAROT_SPEC[product].replyMax;
-    const out = await callJson<ArcaOut>(call, { model, system: arcaSystemOf(variant), user: arcaUserMessage({ stage: 'reading', product, cards, parts }), schema: arcaSchema, maxTokens: 600 + max * 3 }, 'arca-quality');
+    const out = await callJson<ArcaOut>(call, { model, system: arcaSystemOf(variant), user: variant ? arcaUserMessageNext({ product, cards, parts, zodiac: typeof body.zodiac === 'string' ? body.zodiac : null }) : arcaUserMessage({ stage: 'reading', product, cards, parts }), schema: arcaSchema, maxTokens: 600 + max * 3 }, 'arca-quality');
     if (out instanceof Response) return out;
     const bubbles = readingBubbles(out.data, max);
     return c.json({ status: statusOf(out.data.status), cards: cards.map((k) => ({ name: k.name, orientation: k.orientation, position: k.position })), bubbles, check: checkReading(out.data, cards, bubbles.join('\n')), variant: variant ?? 'current', model });
