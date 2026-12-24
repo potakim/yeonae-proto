@@ -98,7 +98,11 @@ export function fewShotFor(all: readonly FewShot[], stage: SeohwaStage, topic: S
   const same = all.filter((f) => f.stage === stage);
   const exact = topic ? same.filter((f) => f.topic === topic) : [];
   const rest = same.filter((f) => !exact.includes(f));
-  return [...exact, ...rest].slice(0, 3);
+  const picked = [...exact, ...rest].slice(0, 3);
+  // 본보기가 없는 단계(오늘의 연애운·연애 성향·궁합)는 말투를 잡아 줄 것이 사라진다 → 일반 상담 본보기 두 개로 채운다
+  if (picked.length >= 2) return picked;
+  const voice = all.filter((f) => (f.stage === 'first_answer' || f.stage === 'follow_up') && !f.topic && !picked.includes(f));
+  return [...picked, ...voice].slice(0, 2);
 }
 /** 일간·일지·월지의 풀이 원문 (문구가 없는 칸은 뺀다) */
 export function coreReadings(saju: SajuPayload): { position: string; hanja: string; name: string; reading: string }[] {
@@ -128,6 +132,8 @@ export const NEXT_CONTRACT = `
 [품질 후보 구성에서만 붙는 규칙]
 - request.saju_context.core_readings 는 앱이 고른 글자·자리별 풀이 원문이다. 이번 질문과 닿는 것 하나만 골라 사용자가 말한 장면과 잇는다. 원문 문장을 그대로 옮기지 말고, 닿는 것이 없으면 쓰지 않는다. 고른 칸은 한자와 자리를 함께 말한다.
 - 사용자가 쓴 표현 가운데 하나를 그대로 받아서 답을 연다. 사용자가 말하지 않은 사정을 보태지 않는다.
+- 본보기(few_shot)는 말투의 기준이다. 단계가 달라도 호칭(자네)과 반말의 결은 본보기와 같게 쓴다. '네'·'너'로 부르지 않고 '~게', '~렴'으로 맺지 않는다.
+- 상대의 마음을 떠보려고 연락을 끊거나 일부러 기다려 보라고 권하지 않는다. 해볼 일은 사용자가 직접 건넬 말이나 직접 확인할 행동 한 가지로 준다.
 - request.recent_replies 는 네가 방금까지 한 답들의 첫 구절과 끝맺음이다. 같은 첫마디, 같은 어미, 같은 맺음을 되풀이하지 않는다. 직전 답이 질문으로 끝났으면 이번에는 질문 없이 맺는다.`;
 
 export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaStage; topic: SeohwaTopic } {

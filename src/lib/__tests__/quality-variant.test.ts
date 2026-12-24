@@ -32,7 +32,10 @@ describe('품질 후보 구성 (variant: next) — 시험 서버의 비교 도�
     expect(picked.length).toBeLessThanOrEqual(3);
     expect(picked[0].topic).toBe('reunion');
     expect(picked.every((f) => f.stage === 'first_answer')).toBe(true);
-    expect(fewShotFor(system.few_shot, 'compatibility', null)).toEqual([]);
+    // 본보기가 없는 단계는 일반 상담 본보기 두 개로 말투를 잡는다
+    const voice = fewShotFor(system.few_shot, 'daily', null) as { stage: string; topic?: string }[];
+    expect(voice).toHaveLength(2);
+    expect(voice.every((f) => (f.stage === 'first_answer' || f.stage === 'follow_up') && !f.topic)).toBe(true);
   });
   it('되풀이 막기: 직전 답 최대 3개의 첫 구절과 끝맺음만 넘긴다 (화면 고정 대사는 뺀다)', () => {
     const h = [1, 2, 3, 4].flatMap((i) => [{ role: 'user' as const, content: `q${i}` }, { role: 'assistant' as const, content: `그래, 자네 ${i}번째 얘기는 이렇게 보이는구나. 그 사람이 뭘 달리 하던가?` }]);
