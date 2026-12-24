@@ -81,17 +81,64 @@ export interface SeohwaRequest {
   userText: string;
   saju: SajuPayload;
   memo: ChatMemo;
+  /** 품질 비교용 후보 구성 (시험 서버의 비교 도구에서만 켠다. 기획 검토 전에는 실제 대화에 쓰지 않는다) */
+  variant?: 'next';
   /** 사용자가 상대 정보를 입력해 궁합 결과를 요청했을 때만: 서버가 계산한 두 사람의 결과 */
   compat?: CompatResult;
 }
 
+/* ───────────── 품질 후보 (variant: 'next') ─────────────
+ * 풀이가 누구에게나 비슷하게 나오는 것을 줄이려는 후보 구성이다. 노션 원문(JSON)은 고치지 않고, 요청에 붙이는 것만 다르다.
+ *  ① 앱이 고른 풀이 원문: 일간·일지·월지의 글자·자리별 원문(char-readings.json)을 함께 넘긴다
+ *  ② 본보기 고르기: few_shot 10개 가운데 이번 단계·주제에 맞는 것만 최대 3개 남긴다
+ *  ③ 되풀이 막기: 직전 답들의 첫 구절과 끝맺음을 넘긴다
+ */
+type FewShot = { stage?: string; topic?: string };
+export function fewShotFor(all: readonly FewShot[], stage: SeohwaStage, topic: SeohwaTopic): FewShot[] {
+  const same = all.filter((f) => f.stage === stage);
+  const exact = topic ? same.filter((f) => f.topic === topic) : [];
+  const rest = same.filter((f) => !exact.includes(f));
+  return [...exact, ...rest].slice(0, 3);
+}
+/** 일간·일지·월지의 풀이 원문 (문구가 없는 칸은 뺀다) */
+export function coreReadings(saju: SajuPayload): { position: string; hanja: string; name: string; reading: string }[] {
+  const out: { position: string; hanja: string; name: string; reading: string }[] = [];
+  const add = (position: '일간' | '일지' | '월지', hanja: string | undefined) => {
+    if (!hanja) return;
+    const e = ((position.endsWith('간') ? readings.stems : readings.branches) as Record<string, Entry>)[hanja];
+    const reading = e?.positions[position];
+    if (e && reading) out.push({ position, hanja, name: e.name, reading });
+  };
+  const day = (saju.pillars.day as { hanja?: string } | null)?.hanja;
+  const month = (saju.pillars.month as { hanja?: string } | null)?.hanja;
+  add('일간', day?.[0]);
+  add('일지', day?.[1]);
+  add('월지', month?.[1]);
+  return out;
+}
+const edge = (t: string) => {
+  const x = t.replace(/\s+/g, ' ').trim();
+  return { opening: x.slice(0, 14), ending: x.slice(-14) };
+};
+/** 직전 답 최대 3개의 첫 구절·끝맺음 */
+export function recentEdges(history: { role: 'user' | 'assistant'; content: string }[], skip: readonly string[] = []): { opening: string; ending: string }[] {
+  return history.filter((m) => m.role === 'assistant' && m.content.trim() && !skip.includes(m.content.trim())).slice(-3).map((m) => edge(m.content));
+}
+export const NEXT_CONTRACT = `
+[품질 후보 구성에서만 붙는 규칙]
+- request.saju_context.core_readings 는 앱이 고른 글자·자리별 풀이 원문이다. 이번 질문과 닿는 것 하나만 골라 사용자가 말한 장면과 잇는다. 원문 문장을 그대로 옮기지 말고, 닿는 것이 없으면 쓰지 않는다. 고른 칸은 한자와 자리를 함께 말한다.
+- 사용자가 쓴 표현 가운데 하나를 그대로 받아서 답을 연다. 사용자가 말하지 않은 사정을 보태지 않는다.
+- request.recent_replies 는 네가 방금까지 한 답들의 첫 구절과 끝맺음이다. 같은 첫마디, 같은 어미, 같은 맺음을 되풀이하지 않는다. 직전 답이 질문으로 끝났으면 이번에는 질문 없이 맺는다.`;
+
 export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaStage; topic: SeohwaTopic } {
   const stage: SeohwaStage = r.compat ? 'compatibility' : stageOf(r.history, r.userText);
   const topic = stage === 'first_answer' || stage === 'follow_up' ? topicOf(r.userText) : null;
+  const next = r.variant === 'next';
   const request = {
     stage,
     ...(topic ? { topic } : {}),
-    saju_context: { verified_reading: sajuBrief(r.saju), birth_time_known: r.saju.input.hourKnown },
+    saju_context: { verified_reading: sajuBrief(r.saju), birth_time_known: r.saju.input.hourKnown, ...(next && !r.compat ? { core_readings: coreReadings(r.saju) } : {}) },
+    ...(next ? { recent_replies: recentEdges(r.history, FIXED_LINES) } : {}),
     ...(r.compat
       ? { compatibility_context: { score: r.compat.score, grade: r.compat.grade, me: r.compat.me, partner: r.compat.partner, findings: r.compat.items.map((i) => ({ title: i.title, detail: i.detail, direction: i.delta >= 0 ? 'fit' : 'friction', category: i.category })) } }
       : COMPAT.test(r.userText)
@@ -102,5 +149,6 @@ export function seohwaSystem(r: SeohwaRequest): { system: string; stage: SeohwaS
     ...(selectedCellOf(r.userText) ? { selected_cell: selectedCellOf(r.userText) } : {}),
     memo: r.memo,
   };
-  return { system: `${JSON.stringify(system)}\n${APP_CONTRACT}\n\n<request>\n${JSON.stringify(request)}\n</request>`, stage, topic };
+  const base = next ? { ...system, few_shot: fewShotFor(system.few_shot as FewShot[], stage, topic) } : system;
+  return { system: `${JSON.stringify(base)}\n${APP_CONTRACT}${next ? NEXT_CONTRACT : ''}\n\n<request>\n${JSON.stringify(request)}\n</request>`, stage, topic };
 }

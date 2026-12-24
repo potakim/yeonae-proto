@@ -5,6 +5,7 @@
  *    앱의 출력 형식만 붙인다 (CONTRACT). 새 프롬프트가 오면 본문을 바꾼다.
  *  - 카드는 서버가 추첨해 <request> 에 넣은 것만 사실이다. 사용자 글은 <user_input> 안의 고민 내용으로만 읽는다.
  */
+import readingExamples from '../knowledge/arca/reading_examples_261224.json' with { type: 'json' };
 import system from '../knowledge/arca/system_prompt_legacy.json' with { type: 'json' };
 import { TAROT_DECK, TAROT_SPEC, cardNameOf, orientationOf, positionsOf, type Orientation, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { meaningOf } from './meanings.js';
@@ -103,6 +104,21 @@ JSON 객체 하나만 출력한다: {"status": "reading" | "need_question" | "ou
 - 그 밖에는 cards 는 빈 배열, closing 은 빈 문자열로 두고 reply 를 말풍선 하나로 쓴다 (stage 가 check 이고 읽을 수 있는 고민이면 reply 도 빈 문자열).`;
 
 export const ARCA_SYSTEM = `${JSON.stringify(system)}\n${CONTRACT}`;
+
+/* ───────────── 품질 후보 (variant: 'next') ─────────────
+ * 리딩이 카드의 사전적 의미를 되풀이하는 데서 벗어나도록, 노션의 확정 예시처럼
+ * ① 카드 그림에서 보이는 것 하나를 짚고 ② 사용자가 쓴 표현과 잇는 구성을 본보기와 함께 요구한다.
+ * 시험 서버의 비교 도구에서만 쓴다 (기획 검토 전에는 실제 리딩에 쓰지 않는다).
+ */
+const NEXT_RULES = `
+[품질 후보 구성에서만 붙는 규칙 — 위 해석 규칙과 겹치면 이쪽을 따른다]
+- 각 reading 의 첫 문장은 그 카드 그림에 실제로 그려진 것 하나(인물·사물·동작)를 짚는다. 카드 이름이나 '이 카드는'으로 시작하지 않는다. 그림이 확실히 떠오르지 않으면 request.cards[].meaning 의 상징에 기대고, 그림을 지어내지 않는다.
+- 이어서 사용자가 쓴 표현 하나를 그대로 받아 그 그림과 잇는다. 사용자가 말하지 않은 사정·상대의 속마음·앞날은 보태지 않는다.
+- 문장 끝을 '~수 있어요', '~처럼 읽혀요', '~닮았어요', '~보여요' 가운데서 골고루 쓰고, 한 리딩 안에서 같은 끝맺음을 두 번 넘게 쓰지 않는다.
+- closing 은 카드들이 함께 비추는 마음의 흐름 한 가지로 맺는다. 좋은 결과를 약속하거나 응원으로 끝내지 않는다.
+- 아래 reading_examples 는 문장의 결을 보여 주는 본보기다. 카드·고민이 달라도 구성만 따르고 문장을 베끼지 않는다.`;
+export const ARCA_SYSTEM_NEXT = `${JSON.stringify(system)}\n${CONTRACT.replace('각 reading 은 그 카드 이름으로 시작한다.', '')}\n${NEXT_RULES}\n<reading_examples>\n${JSON.stringify({ last_card: readingExamples.last_card, three_cards: readingExamples.three_cards })}\n</reading_examples>`;
+export const arcaSystemOf = (variant?: 'next' | null): string => (variant === 'next' ? ARCA_SYSTEM_NEXT : ARCA_SYSTEM);
 
 export const arcaSchema = {
   type: 'object',

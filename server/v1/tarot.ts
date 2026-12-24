@@ -13,7 +13,7 @@ import { ARCA_DAILY_TOPIC, compactParts } from '../../src/data/tarot/lines.js';
 import { TAROT_DECK_SIZE, TAROT_SPEC, isTarotProduct, type TarotCardRef, type TarotProduct } from '../../src/data/tarot/cards.js';
 import { kstDate } from '../../src/lib/seohwa/obang.js';
 import { normalizeQuestion } from '../../src/lib/tarot-normalize.js';
-import { ARCA_ACTIONS, ARCA_BIRTHDAY_DEEP_LINE, ARCA_BIRTHDAY_LINE, ARCA_INTENTS, arcaFollowMessage, arcaFollowSchema, zodiacOf, type ArcaAction, type ArcaFollowOut, type ArcaIntent } from '../arca/prompt.js';
+import { ARCA_ACTIONS, ARCA_BIRTHDAY_DEEP_LINE, ARCA_BIRTHDAY_LINE, ARCA_INTENTS, arcaFollowMessage, arcaFollowSchema, zodiacOf, type ArcaAction, type ArcaFollowOut, type ArcaIntent, arcaSystemOf } from '../arca/prompt.js';
 import { ARCA_PROMPT_VERSION, ARCA_SAFETY_LINE, ARCA_STATUSES, ARCA_SYSTEM, arcaSchema, arcaUserMessage, bubblesOf, cardsOf, checkReading, readingBubbles, revealLines, type ArcaOut, type ArcaStatus } from '../arca/prompt.js';
 import { openJson, sealJson, type Keyring } from '../crypto.js';
 import type { Db } from '../db/client.js';
@@ -117,6 +117,31 @@ export function mountTarot(x: TarotMount): void {
       follow: { freeLeft: Math.max(0, TAROT_FOLLOW_FREE - (s?.tarotFollowTurns ?? 0)) },
       prices: TAROT_PRICE,
     });
+  });
+
+  /**
+   * 품질 비교 도구 (시험 서버 전용): 정해 준 카드와 고민으로 리딩만 만든다. 회차를 만들지 않고 저장·차감도 하지 않는다.
+   * variant 가 'next' 면 후보 구성으로 읽는다.
+   */
+  v1.post('/dev/arca-reading', async (c) => {
+    if (!(env.DEV_LOGIN === '1' && !!env.INTERPRET_ACCESS_CODE)) return fail(c, 404, '없는 주소예요.');
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const product = body.product as TarotProduct;
+    if (!TAROT_SPEC[product]) return fail(c, 400, 'product 가 맞지 않아요.');
+    const refs = (Array.isArray(body.cards) ? body.cards : []).map((x) => x as { id?: unknown; reversed?: unknown }).filter((x) => Number.isInteger(x.id) && (x.id as number) >= 0 && (x.id as number) < TAROT_DECK_SIZE).map((x) => ({ id: x.id as number, reversed: x.reversed === true }));
+    if (refs.length !== TAROT_SPEC[product].cards) return fail(c, 400, `카드는 ${TAROT_SPEC[product].cards}장이어야 해요.`);
+    const parts = (Array.isArray(body.parts) ? body.parts : []).filter((p): p is string => typeof p === 'string').map((p) => normalizeQuestion(p).text).filter(Boolean).slice(0, 3);
+    if (rateLimited(c.req.raw, 'tarot-read', 20)) return fail(c, 429, '대화가 너무 빨라요. 잠깐 쉬었다 해요.');
+    const call = resolveCaller(env, x.deps?.callModel);
+    if (call instanceof Response) return call;
+    const model = env.ANTHROPIC_MODEL_CHAT || modelFor(env, 'light');
+    const variant = body.variant === 'next' ? ('next' as const) : null;
+    const cards = cardsOf(refs, product);
+    const max = TAROT_SPEC[product].replyMax;
+    const out = await callJson<ArcaOut>(call, { model, system: arcaSystemOf(variant), user: arcaUserMessage({ stage: 'reading', product, cards, parts }), schema: arcaSchema, maxTokens: 600 + max * 3 }, 'arca-quality');
+    if (out instanceof Response) return out;
+    const bubbles = readingBubbles(out.data, max);
+    return c.json({ status: statusOf(out.data.status), cards: cards.map((k) => ({ name: k.name, orientation: k.orientation, position: k.position })), bubbles, check: checkReading(out.data, cards, bubbles.join('\n')), variant: variant ?? 'current', model });
   });
 
   /** 모델 호출 한 번. 형식이 틀리면 Response (502) */
